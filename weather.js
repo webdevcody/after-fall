@@ -32,7 +32,7 @@ export function mistNoise(){
 }
 
 // Rain is anchored to a wrapping volume around the viewer. Thin streaks fade
-// at the volume edge and remain occluded by the rendered forest.
+// at the volume edge and remain occluded by the rendered street.
 export function drizzle(scene,time){
   const data=[]
   for(let i=0;i<1950;i++){
@@ -58,7 +58,7 @@ export function drizzle(scene,time){
         p.x-=lengthOffset*.092;
         float distanceToEye=length(p);
         fade=smoothstep(.6,2.,distanceToEye)*(1.-smoothstep(4.,11.,distanceToEye))
-          *(1.-smoothstep(5.5,5.8,abs(p.y)))*(.021+.057*id);
+          *(1.-smoothstep(5.5,5.8,abs(p.y)))*(.006+.017*id);
         gl_Position=projectionMatrix*viewMatrix*vec4(p+cameraPosition,1.);
       }`,
     fragmentShader:`varying float fade;

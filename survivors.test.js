@@ -226,3 +226,28 @@ test('a slow infected can take a detour around a wall and a car',()=>{
   }
   assert.ok(p.distanceTo(target)<.2)
 })
+
+test('readiness uses the closest visible actor in view, including once a nearer actor moves behind',async()=>{
+  const {group,ctx}=await encounter([[0,1.5,'zombie'],[0,-5,'zombie'],[6,-7,'mutant']])
+  assert.equal(group.nearest().z,1.5)
+  assert.equal(group.visibleThreat().z,-5)
+  ctx.visible=(from,to)=>to.x>1
+  assert.equal(group.visibleThreat().x,6)
+  ctx.visible=()=>false
+  assert.equal(group.visibleThreat(),null)
+  group.dispose()
+})
+
+test('one attacker at a time reaches the lens and focus follows the actual head',async()=>{
+  const {group,events,advance,untilGrab}=await encounter([[-.88,-.55,'zombie'],[0,-1.1,'zombie'],[.88,-.55,'mutant']])
+  assert.equal(group.grabFocus(),null)
+  untilGrab()
+  advance(.32)
+  assert.equal(events.filter(e=>e.name==='enemyAttack').length,1)
+  const face=group.grabFocus()
+  assert.ok(face.y>1.11 && face.y<2.1)
+  assert.ok(face.distanceTo(group.grabber())>1.1)
+  assert.ok(group.shove())
+  assert.equal(group.grabFocus(),null)
+  group.dispose()
+})

@@ -66,10 +66,10 @@ function pylon({mat:m,group,box,rod,label,obstacle,light,shadow}){
       label('gas',0,4.98,.195,2.85,1.53,true)
       label('price',0,3.55,.114,2.06,1.15,true)
       for(let i=-5;i<=5;i++){
-        rod(m.glow,new T.Color(3.1,.91,.24),[i*.248,5.75,.19],[i*.248,5.75,.22],.029)
+        rod(m.glow,new T.Color(.88,.26,.096),[i*.248,5.75,.19],[i*.248,5.75,.22],.029)
       }
     })
-    light(0,5.03,.51,0xff7036,.52,4.7,1.9,'fault')
+    light(0,5.03,.51,0xff4632,2.22,4.7,2.92,'fault')
     obstacle(0,0,.47)
   },0,-.042)
 }
@@ -114,10 +114,10 @@ function pump(kit,x,index){
     for(const dz of [-1.53,.79]){
       box(m.metal,coal,0,4.13,dz,1.59,.124,.39)
       for(const offset of [-.083,.083]){
-        box(m.glow,on?new T.Color(3.33,4.25,3.98):new T.Color(1.99,1.18,.58),0,4.05,dz+offset,1.36,.042,.071)
+        box(m.glow,on?new T.Color(3.74,4.67,5.26):new T.Color(.058,.073,.095),0,4.05,dz+offset,1.36,.042,.071)
       }
     }
-    light(.05,3.94,.79,on?0xc4fff7:0xffb357,on?42:31,9.5,2.34,on?'steady':'fault')
+    if(on)light(.05,3.94,.79,0xd5e8ff,54,9.1,3.15,'steady',.74)
   })
 }
 
@@ -128,10 +128,10 @@ function shop(kit){
   box(m.floor,0xfff6ee,0,.035,-2.4,10,.07,5.2)
   box(m.concrete,0xc7bdab,0,3.125,-4.76,10,1.35,.24)
   group(0,0,-4.9,halfTurn,()=>{
-    label('market-back',0,3.143,.02,2.57,.772,true)
+    label('market-back',0,3.143,.02,2.57,.772)
     box(m.paint,teal,0,2.53,.32,2.33,.148,.85)
-    box(m.glow,new T.Color(1.44,2.56,2.12),0,2.442,.476,1.79,.041,.105)
-    light(0,2.329,.51,0xa9ffd1,7.17,5.18,1.35)
+    box(m.glow,new T.Color(.58,1.15,1.41),0,2.442,.476,1.79,.041,.105)
+    light(0,2.329,.51,0xbacbfd,4.36,4.186,1.35)
   })
   for(const d of [-1,1]){
     box(m.concrete,0xc7bdab,3*d,1.22,-4.76,4,2.46,.24)
@@ -143,7 +143,7 @@ function shop(kit){
       wall(4.95*d,z,.219,length,3.8)
     }
     for(const z of [-2.15,-3.61])box(m.paint,teal,4.95*d,1.26,z,.277,2.52,.108)
-    box(m.glow,new T.Color(1.45,1.79,1.32),d*4.95,2.46,-2.87,.263,.048,1.433)
+    box(m.glow,new T.Color(.072,.086,.127),d*4.95,2.46,-2.87,.263,.048,1.433)
     box(m.brick,0xcbb693,d*2.96,.438,0,4.06,.877,.2)
     wall(d*2.96,0,4.06,.199,.88)
     // Broken shopfront. Boards, a few glass panels and bars on the sill.
@@ -159,8 +159,8 @@ function shop(kit){
   box(m.paint,coal,0,3.79,-2.31,10.48,.24,5.44)
   volume(0,3.81,-2.36,10.48,.24,5.37)
   box(m.metal,0x3b3836,0,3.55,-2.83,2.26,.11,.36)
-  box(m.glow,new T.Color(2.1,2.38,1.83),0,3.482,-2.83,2.08,.05,.215)
-  light(0,3.35,-2.83,0xcdf4e3,24,6.42,1.8)
+  box(m.glow,new T.Color(2.1,2.38,2.81),0,3.482,-2.83,2.08,.05,.215)
+  light(0,3.35,-2.83,0xd0deff,18,6.13,1.8,'fault')
   // Wall coolers, checkout island, and the remains of stock.
   for(const i of [-3,-2,-1,1,2,3]){
     const x=i*1.219+.432*Math.sign(i)
@@ -213,8 +213,14 @@ export function station(kit){
       box(m.paint,coal,0,0,0,2.18,.97,.083)
       label('gas',0,0,.046,2.112,.926,true)
     })
-    label('gas',0,4.636,8.039,2.154,.998,true)
-    for(let j=-9;j<=9;j++)box(m.metal,0x9a9385,j*.56,4.136,4.46,.039,.066,6.9)
+    label('gas',0,4.636,8.039,2.154,.998)
+    for(let j=-9;j<=9;j++)box(m.metal,0x9a9385,j*.56,4.136,4.46,.039,.066,6.9,j===8?.37:0,j===4?.068:0)
+    // Tearing at the canopy exposes its wiring and a sagging light rail.
+    for(const direction of [-1,1]){
+      kit.cable(m.flat,coal,[[3.76,4.16,5.83],[3.9,3.19+direction*.137,6.24],[4.67,3.47,6.46],[4.93,4.17,6.69]],.018)
+      box(m.metal,steel,direction*4.24,4.013,6.676,1.43,.078,.195,.217)
+    }
+    kit.cable(m.flat,coal,[[-5.11,4.21,2.52],[-5.29,3.44,2.11],[-5.37,3.047,2.14],[-5.31,2.84,2.04]],.026)
     volume(0,4.56,4.46,11.2,.779,7.2)
   })
 }

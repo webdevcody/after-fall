@@ -56,7 +56,7 @@ function headhouse(kit){
       for(let j=0;j<8;j++)box(m.paint,ochre,d*2.16,.2+j*.392,2.949,.27,.188,.046,d*.49)
       box(m.metal,0x453f39,d*1.617,3.392,2.926,.28,.251,.228)
       rod(m.glow,new T.Color(3.12,.273,.049),[d*1.617,3.514,2.926],[d*1.617,3.766,2.926],.097,.103,16)
-      light(d*1.617,3.615,3.042,0xff4613,7.83,5.3,2.418,'beacon')
+      light(d*1.617,3.615,3.042,0xff3213,2.82,4.1,1.77,'beacon')
       for(let k=0;k<4;k++)rod(m.paint,0x784532,[d*5.77,4.52,-.1],[d*5.77,5.34+k*.27,-.1-k*.67],.119)
     }
     // The shutter and two diagonal braces keep the northern boundary
@@ -67,7 +67,7 @@ function headhouse(kit){
     for(const d of [-1,1])box(m.paint,0x89331e,0,1.523,2.684+.058*d,4.772,.168,.099,d*.614)
     label('warning',0,1.547,2.809,1.384,.841)
     box(m.paint,coal,0,3.884,2.843,3.572,1.148,.097)
-    label('lockdown',0,3.884,2.901,3.464,1.086,true)
+    label('lockdown',0,3.884,2.901,3.464,1.086)
   })
 }
 

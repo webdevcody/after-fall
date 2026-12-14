@@ -94,8 +94,17 @@ export function infectedPool(ctx,group,fx) {
     a.strideScale=1
     a.distance=10
     a.eyeHeight=1.57
-    a.baseSpeed=(mutant ? 1.58 : 1.26)+seed*.144
-    a.asymmetry=.065+cos(serial*3.69)*.095
+    // A particular actor favours one foot and one reaching arm. Retain
+    // those traits through hits and recoveries, reroll them on reuse.
+    a.lead=serial%2 ? 1 : -1
+    a.limp=serial%3===0 ? .88 : .13+.085*seed
+    a.baseSpeed=(mutant ? 1.63 : 1.31)+seed*.144-.118*a.limp
+    a.asymmetry=a.lead*(.051+a.limp*.178)
+    a.rushAt=3.96+.93*cos(serial*3.69)
+    a.rushReady=serial%3!==0
+    a.rush=a.rushTime=0
+    a.hunch=sin(serial*5.749)
+    a.strikeSide=a.lead
     a.gait=.136+.047*seed+.5*(serial%2)
     a.call=.83+.18*(serial%11)
     a.action='idle'

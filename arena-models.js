@@ -101,7 +101,7 @@ function counter(model,wide) {
   screen.position.set(0,6.89,wide?8.33:8.07)
   model.add(screen)
   let previous=-1
-  return value=>{
+  function display(value){
     if(previous===value)return
     previous=value
     const empty=value<=0
@@ -141,6 +141,7 @@ function counter(model,wide) {
     c.restore()
     map.needsUpdate=true
   }
+  return {screen,display}
 }
 
 function scatterDetail(part,power) {
@@ -272,7 +273,7 @@ export function arenaModel(kind,m) {
   const inset=wide?4.86:3.9
   stencil(model,wide?'HF // 06':'HF // 24',7.13,[-inset,6.88,-8.38],[0,-PI/2,0],wide?'#f5ca77':'#afdad6')
   return {
-    model,power,display:counter(model,wide),
+    model,power,...counter(model,wide),
     // All three painted centerlines share a local height of 6.89.
     markerHeight:wide?12.24:13.31,
     flareZ:wide?-42.75:-52.15

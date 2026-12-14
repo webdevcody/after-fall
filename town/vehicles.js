@@ -45,7 +45,7 @@ function wheel(kit,x,z,size){
   })
 }
 
-function vehicle(kit,x,z,yaw,color,pickup,lights){
+function vehicle(kit,x,z,yaw,color,pickup,lights,plate){
   const {mat:m,box,group,rod,cable,shadow,light,obstacle,label,volume}=kit
   group(x,0,z,yaw,()=>{
     const top=pickup?1.111:.94,roof=pickup?1.884:1.559
@@ -71,6 +71,26 @@ function vehicle(kit,x,z,yaw,color,pickup,lights){
       [nose,.846,.702,top-.029,roof-.023,.028],
       [1.131,.824,.812,top-.028,top+.038,.025]
     ])
+    if(pickup){
+      const strike=lights==='front'?-.318:.152
+      function onGlass(dx,dy){
+        const high=roof-.023,low=top+.038
+        const y=low+.323+dy
+        return [strike+dx,y,1.144+(nose-1.131)*(y-low)/(high-low)]
+      }
+      for(let i=0;i<9;i++){
+        const angle=i*2.399,length=i%3===0?.281:.197
+        const dx=length*Math.cos(angle),dy=length*Math.sin(angle)
+        const mid=onGlass(dx*.49+.016,dy*.51-.009)
+        rod(m.flat,0x8a918b,onGlass(0,0),mid,.0041,.0026,4)
+        rod(m.flat,0x807e73,mid,onGlass(dx,dy),.0026,.0013,4)
+        if(i%2)rod(m.flat,0x7e8176,mid,onGlass(dx*.67+.044,dy*.83),.0028,.0012,4)
+      }
+      if(lights==='none'){
+        box(m.paint,color,0,top+.092,1.872,1.682,.102,1.261,.07,.225)
+        box(m.flat,coal,0,top-.044,1.737,1.583,.216,1.109)
+      }
+    }
     box(m.paint,color,0,roof-.013,(nose+rearRoof)*.5,1.438,.078,nose-rearRoof+.093)
     box(m.metal,steel,0,top+.041,1.121,1.667,.044,.057)
     for(const s of [-1,1]){
@@ -107,7 +127,7 @@ function vehicle(kit,x,z,yaw,color,pickup,lights){
       box(m.paint,coal,0,.383,d*(length+.071),1.616,.072,.049)
       group(0,0,d*length,d===1?0:halfTurn,()=>{
         box(m.metal,coal,0,.341,.097,.474,.208,.055)
-        label('plate',0,.341,.128,.437,.183)
+        label(plate,0,.341,.128,.437,.183)
       })
     }
     box(m.paint,coal,0,.633,length+.009,.883,.263,.051)
@@ -127,15 +147,15 @@ function vehicle(kit,x,z,yaw,color,pickup,lights){
 }
 
 export function vehicles(kit){
-  kit.sign('plate',g=>{
+  for(const plate of ['709-FH','7X-216','404-EC','UW-312','128-KS','Z7-413'])kit.sign(plate,g=>{
     g.fillStyle='#e4d2a1';g.fillRect(0,0,512,256)
     lettering(g,'H O L L O W',61,54,'#673c23')
-    lettering(g,'709-FH',219,174,'#26291e')
+    lettering(g,plate,219,174,'#26291e')
   })
-  vehicle(kit,2.315,10.255,-.177,0x8c3929,true,'front')
-  vehicle(kit,-2.323,-5.067,2.904,0x91a59c,false,'rear')
-  vehicle(kit,2.235,-14.597,-.32,0x414c53,false,'none')
-  vehicle(kit,-9.761,20.653,1.15,0xaa9b73,true,'none')
-  vehicle(kit,13.521,-20.47,1.401,0x746f52,true,"front")
-  vehicle(kit,10.66,22.44,-1.561,0x5a6267,false,"rear")
+  vehicle(kit,2.315,10.255,-.177,0x8c3929,true,'front','709-FH')
+  vehicle(kit,-2.323,-5.067,2.904,0x91a59c,false,'rear','7X-216')
+  vehicle(kit,2.235,-14.597,-.32,0x414c53,false,'none','404-EC')
+  vehicle(kit,-9.761,20.653,.917,0xaa9b73,true,'none','UW-312')
+  vehicle(kit,13.521,-20.47,1.401,0x746f52,true,"front",'128-KS')
+  vehicle(kit,10.66,22.44,-1.561,0x5a6267,false,"rear",'Z7-413')
 }

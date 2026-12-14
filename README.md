@@ -22,7 +22,10 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | Cycle acquired items | Q |
 | Collect supplies | E |
 | Flashlight, sound, HUD | F, M, H |
+| Check status | Hold Tab |
 | Pause or resume | Escape |
+
+The flashlight starts on. The default immersive display leaves most of the view clear. Select **Classic** in settings for continuous readouts. **Reduced motion** follows your system preference until changed and disables camera sway, directional smear, lightning and the falling camera.
 
 When grabbed, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload.
 
@@ -48,7 +51,7 @@ The game runs locally without account credentials or a backend. Development buil
 
 ## Rendering and assets
 
-The arena is assembled procedurally with Three.js. A coarse light volume estimates two diffuse bounces at startup. The renderer combines cached sunlight, moving flashlight shadows, wet-road reflections, depth-aware haze, a progressive dusk grade and HDR tone mapping.
+The arena is assembled procedurally with Three.js. A coarse light volume estimates two diffuse bounces at startup. The renderer combines cached moonlight, separately damped flashlight shadows, wet-road reflections and depth-aware haze. A GPU exposure meter samples log luminance before HDR tone mapping and adapts faster when facing a bright light. A final optical pass combines both the street and hands under the same wide lens, with peripheral color separation, sensor grain and directional blur. Camera roll follows turns, footsteps and impacts.
 
 The infected worker base model was generated with [Tripo Studio](https://www.tripo3d.ai/). The rig, animations and mutant adaptation were created locally in Blender. The GLBs retain the original AI content metadata. Walk cycles follow distance traveled, with terrain-aware feet, per-actor variations and physical reactions to impacts.
 

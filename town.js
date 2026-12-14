@@ -1,3 +1,5 @@
+import {practicals} from './town/practicals.js'
+import {passage,rubble} from './town/ruins.js'
 import {lanes} from './town/lanes.js'
 import {scatter} from './town/scatter.js'
 import {vehicles} from './town/vehicles.js'
@@ -19,10 +21,13 @@ export async function createTown({scene,camera}){
   utility(kit)
   checkpoint(kit)
   vehicles(kit)
-  const trees=await treeline(kit)
   scatter(kit)
   lanes(kit)
+  passage(kit)
+  const trees=treeline(kit)
+  rubble(kit)
   kit.flush()
+  practicals(kit,clock)
   const sun=scene.children.find(o=>o.isDirectionalLight)
   const field=bakeLight(height,trees,[],sun,kit.boxes)
   applyLight(scene,field)
@@ -30,9 +35,9 @@ export async function createTown({scene,camera}){
     spawn:[1.15,22.82,.245],menu:[.35,23.92,.995,.075],height,
     obstacles:kit.obstacles,walls:kit.walls,bounds:[-21,-25,21,25],
     landmarks:kit.landmarks,
-    lights:kit.lamps.map(({sprite,power,range,mode})=>{
+    lights:kit.lamps.map(({sprite,power,range,mode,beam})=>{
       const {x,y,z}=sprite.position
-      return {x,y,z,color:sprite.material.color.getHex(),power,range,mode}
+      return {x,y,z,color:sprite.material.color.getHex(),power,range,mode,beam}
     }),
     spawns:[],
     spawnPoints:[

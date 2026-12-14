@@ -68,6 +68,7 @@
 }
 .af-root[data-mode="dead"] .af-screen {
   background: radial-gradient(ellipse at 75% 50%, #19030081, #180505ec 78%, #090404fc);
+  animation: af-fade .4s ease-out;
 }
 .af-root[data-mode="dead"] h1 { color: #f58d73 }
 .af-panel {
@@ -259,6 +260,47 @@
   inset: 0;
   background: linear-gradient(0deg, #0005, transparent 16%),
     radial-gradient(ellipse 38% 26% at 0 0, #0006, transparent);
+}
+.af-hud[data-style="immersive"] {
+  --gutter: clamp(16px, 5.8vmin, 88px);
+}
+.af-hud[data-style="immersive"]::before { display: none }
+.af-hud[data-style="immersive"] :is(.af-round, .af-tally, .af-vitals, .af-inventory) {
+  transition: opacity .12s ease-out;
+}
+.af-hud[data-style="immersive"] .fading {
+  opacity: 0;
+  transition-duration: .34s;
+}
+.af-hud[data-style="immersive"] .af-ammo { color: var(--gold) }
+.af-hud[data-style="immersive"] .af-loaded { font-size: 1.73em }
+.af-hud[data-style="immersive"] .af-inventory.glance {
+  bottom: 18%;
+  right: 33%;
+  background: #0b0c0cbf;
+  padding: .28em .46em;
+  font-size: .82em;
+}
+.af-inventory.glance :is(.af-reload, .af-weapon) { display: none }
+.af-inventory.glance .af-reserve, .af-inventory.glance .af-reserve::before { color: var(--gold) }
+.af-hud[data-style="immersive"] .af-incoming strong { font-size: 1.5em }
+.af-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 11%;
+  width: 94%;
+  transform: translateX(-50%);
+  color: #eee9d7e3;
+  letter-spacing: .04em;
+  font-size: .92em;
+  text-align: center;
+  animation: af-tip 4.5s both;
+}
+.af-tip kbd { font-size: .9em; color: var(--gold) }
+.af-tip span { margin-inline: .47em; color: var(--gold) }
+@keyframes af-tip {
+  from, 7%, to { opacity: 0 }
+  16%, 85% { opacity: 1 }
 }
 .af-round, .af-tally {
   position: absolute;
@@ -502,6 +544,7 @@
   .af-summary dd { font-size: 1.33em }
   .af-vitals { gap: .32em }
   .af-vitals .af-bar { width: 3em }
+  .af-hud[data-style="immersive"] { --gutter: 13px }
   .af-record { font-size: .91em; letter-spacing: .055em }
   .af-bindings div { padding-block: .24em }
 }
@@ -511,6 +554,7 @@
   .af-summary { padding-block: .6em }
   .af-panel h1 { font-size: 39px }
   .af-bindings { font-size: 15px }
+  .af-panel[data-page="settings"] .af-item { height: 35px }
 }
 @media (max-height: 435px), (max-height: 680px) and (max-width: 524px) {
   .af-screen:has([data-page="controls"]) { padding-block: .5em }
@@ -528,6 +572,7 @@
   }
   .af-bindings div { gap: .2em }
 }
+.af-root[data-still] * { animation: none !important; transition: none !important }
 @media (prefers-reduced-motion: reduce) {
-  .af-root *, #loading::after { animation: none; transition: none }
+  .af-root *, #loading::after { animation: none !important; transition: none !important }
 }

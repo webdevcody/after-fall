@@ -18,7 +18,8 @@ const bindings = [
   ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
   ['Jump', 'Space'], ['Break grab', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
   ['Attack', 'Left click'], ['Aim', 'Right click'], ['Reload', 'R'], ['Pistol / Knife', '1 / 2'],
-  ['Scattergun', '3'], ['Carbine', '4'], ['Switch weapon', 'Q'], ['Toggle sound', 'M'], ['Toggle HUD', 'H']
+  ['Scattergun / Carbine', '3 / 4'], ['Switch weapon', 'Q'], ['Check status', 'Hold Tab'],
+  ['Toggle sound', 'M'], ['Toggle HUD', 'H']
 ]
 const weapons = Object.keys(equipment)
 const button = (id, label, extra = '') =>
@@ -55,6 +56,7 @@ const persistent = `
       <div class="af-incoming" hidden><span></span><strong></strong></div>
       <div class="af-message"></div>
     </div>
+    <div class="af-tip" hidden>Hold <kbd>Tab</kbd> for status <span>·</span> <kbd>Esc</kbd> for controls</div>
     <div class="af-vitals">
       ${icon('cross')}<span class="af-hp" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"></span>
       <div class="af-bar"><i></i></div>
@@ -94,6 +96,8 @@ function menu(s, page, previousBest) {
     + `<label class="af-item af-slider">Sensitivity
         <input aria-label="Mouse sensitivity" type="range" min="0.2" max="2.5" step="0.05"/>
         <output></output></label>`
+    + button('display', 'HUD', '<output></output>')
+    + button('motion', 'Reduced motion', '<output></output>')
     + (document.fullscreenEnabled ? button('fullscreen', 'Fullscreen', '<output></output>') : '')
     + back
   if (page === 'quit') return heading('End run?')
@@ -130,6 +134,12 @@ export function createInterface(ctx) {
   const healthBar = ui.bar.firstElementChild, waveBar = ui.progress.firstElementChild
   let mode, page, active, hudEnabled = true, lastPrompt, lastScore, dragHint = true
   let hitTime = 0, hurtTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
+  let peek = false, ammoUntil = 0, healthUntil = 0, statusUntil = 0
+  const displayKey = 'afterfall.hud.v1'
+  let classic = false
+  try { classic = localStorage.getItem(displayKey) === 'classic' } catch { /* Storage can be disabled in embeds. */ }
+  hud.dataset.style = classic ? 'classic' : 'immersive'
+  root.toggleAttribute('data-still', !!state.reducedMotion)
 
   function select(el, sound = true) {
     const row = el?.closest('.af-item')
@@ -147,6 +157,8 @@ export function createInterface(ctx) {
     text(panel.querySelector('.af-slider output'), Number(input.value).toFixed(2))
     const sound = panel.querySelector('[data-action="mute"]')
     text(sound.querySelector('output'), state.muted ? 'Off' : 'On')
+    text(panel.querySelector('[data-action="display"] output'), classic ? 'Classic' : 'Immersive')
+    text(panel.querySelector('[data-action="motion"] output'), state.reducedMotion ? 'On' : 'Off')
     const full = panel.querySelector('[data-action="fullscreen"] output')
     if (full) text(full, document.fullscreenElement ? 'On' : 'Off')
   }
@@ -168,8 +180,9 @@ export function createInterface(ctx) {
   function syncMode() {
     if (mode === state.mode) return
     mode = state.mode
+    peek = false
     root.dataset.mode = mode
-    show(screen, mode !== 'playing' && mode !== 'loading')
+    show(screen, mode === 'menu' || mode === 'paused')
     show(hud, mode === 'playing' && hudEnabled)
     show(grab, mode === 'playing' && state.grabbed)
     const loading = document.querySelector('#loading')
@@ -182,6 +195,18 @@ export function createInterface(ctx) {
     if (['settings','controls','back','quit'].includes(action)) {
       ctx.emit('ui', {confirm:true})
       open(action === 'back' ? '' : action)
+    } else if (action === 'display') {
+      classic = !classic
+      hudEnabled = true
+      hud.dataset.style = classic ? 'classic' : 'immersive'
+      try { localStorage.setItem(displayKey, hud.dataset.style) } catch { /* Keep this tab's selection. */ }
+      ctx.emit('ui', {confirm:true})
+      settings()
+    } else if (action === 'motion') {
+      ctx.action('reducedMotion', !state.reducedMotion)
+      root.toggleAttribute('data-still', !!state.reducedMotion)
+      ctx.emit('ui', {confirm:true})
+      settings()
     } else if (action === 'fullscreen') {
       const toggle = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
       toggle.catch(() => {
@@ -207,8 +232,14 @@ export function createInterface(ctx) {
   })
   function keydown(e) {
     if (e.metaKey || e.altKey || e.ctrlKey) return
+    if (state.mode === 'playing' && e.code === 'Tab') {
+      peek = true
+      e.preventDefault()
+      return
+    }
     if (state.mode === 'playing' && e.code === 'KeyH') {
       if (!e.repeat) hudEnabled = !hudEnabled
+      if (hudEnabled) statusUntil = state.time + 1.8
       show(hud, hudEnabled)
       e.preventDefault()
       return
@@ -219,9 +250,9 @@ export function createInterface(ctx) {
     if (e.code === 'Escape' && page) {
       e.preventDefault()
       if (!e.repeat) command('back')
-    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Tab') {
+    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
       e.preventDefault()
-      const previous = e.code === 'ArrowUp' || (e.code === 'Tab' && e.shiftKey)
+      const previous = e.code === 'ArrowUp'
       const item = items[(current + (previous ? -1 : 1) + items.length) % items.length]
       select(item)
       item.focus()
@@ -230,7 +261,11 @@ export function createInterface(ctx) {
       if (!e.repeat && items[current]?.matches('button')) items[current].click()
     }
   }
+  function keyup(e) {
+    if (e.code === 'Tab') peek = false
+  }
   addEventListener('keydown', keydown, true)
+  addEventListener('keyup', keyup, true)
   document.addEventListener('fullscreenchange', settings)
 
   function event(name, data = {}) {
@@ -238,15 +273,25 @@ export function createInterface(ctx) {
     if (name === 'start') {
       previousBest = state.bestScore || 0
       hitTime = hurtTime = kick = gainTime = 0
+      ammoUntil = healthUntil = statusUntil = 0
     }
     if (dragHint && ['grab','shot','hurt','swing','death','pause'].includes(name)) dragHint = false
     if (name === 'mute') settings()
-    if (name === 'hurt') hurtTime = .56
+    if (name === 'hurt') {
+      hurtTime = .56
+      healthUntil = state.time + 2.4
+    }
+    if (name === 'pickup' && data.type === 'health') healthUntil = state.time + 2.4
+    else if (name === 'pickup' || name === 'weapon' || name === 'reloadEnd' || name === 'empty')
+      ammoUntil = state.time + 1.9
     if (name === 'hit' || name === 'kill') {
       hitTime = name === 'kill' ? .25 : .14
       ui.hit.classList.toggle('fatal', name === 'kill')
     }
-    if (name === 'shot') kick = .16
+    if (name === 'shot') {
+      kick = .16
+      if (state.ammo <= state.capacity * .25) ammoUntil = state.time + 1.45
+    }
     if (name === 'score' && data.amount > 0) {
       gain = (gainTime > 0 ? gain : 0) + data.amount
       gainTime = .88
@@ -289,10 +334,21 @@ export function createInterface(ctx) {
     if (s.time >= 5.6 || document.pointerLockElement) dragHint = false
     const drag = dragHint && s.time > 2.6 && !s.prompt
     text(ui.message, s.grabbed ? '' : s.message || (drag ? 'Drag to look · Click to attack' : ''))
+    show(ui.tip, !classic && !peek && !drag && !s.grabbed && !s.prompt && !s.message && s.time < 4.5)
+  }
+
+  function contextual(el, remaining) {
+    show(el, remaining > 0)
+    el.classList.toggle('fading', remaining < .35)
   }
 
   function update(dt) {
     syncMode()
+    // Leave the camera fall unobstructed until the player hits the ground.
+    if (mode === 'dead' && screen.hidden && (state.reducedMotion || (state.deathElapsed ?? Infinity) >= 1.05)) {
+      show(screen, true)
+      open()
+    }
     if (mode !== 'playing') return
     hitTime = Math.max(0, hitTime - dt)
     hurtTime = Math.max(0, hurtTime - dt)
@@ -302,10 +358,17 @@ export function createInterface(ctx) {
     // The escape control is essential even when the player has hidden their HUD.
     show(grab, s.grabbed)
     if (!hudEnabled) return
+    const status = classic || peek ? Infinity : statusUntil - s.time
+    const nextWave = s.waveDuration - s.waveTime
+    contextual(ui.round, Math.max(status, nextWave <= 4 ? nextWave : 0))
+    contextual(ui.tally, Math.max(status, s.wave > 1 ? 2.6 - s.waveTime : 0))
+    contextual(ui.vitals, Math.max(status, healthUntil - s.time))
+    contextual(ui.inventory, s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
+    ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && s.ammo > 0 && s.ammo <= s.capacity * .25)
     counters(s)
     notices(s)
-    show(ui.hit, hitTime > 0 && !s.grabbed)
-    show(ui.reticle, !s.grabbed)
+    show(ui.hit, classic && hitTime > 0 && !s.grabbed)
+    show(ui.reticle, classic && !s.grabbed)
     const spread = s.aiming ? 0 : 6 + (s.running ? 5 : s.moving ? 2 : 0) + Math.round(kick * 54)
     const offset = spread + 'px'
     if (ui.reticle.style.getPropertyValue('--spread') !== offset) {
@@ -341,6 +404,7 @@ export function createInterface(ctx) {
     update, event,
     dispose() {
       removeEventListener('keydown', keydown, true)
+      removeEventListener('keyup', keyup, true)
       document.removeEventListener('fullscreenchange', settings)
       root.remove()
     }

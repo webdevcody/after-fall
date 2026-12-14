@@ -1,3 +1,4 @@
+import {carriage,collapse} from './motion.js'
 import * as T from 'three'
 
 export function controls(ctx){
@@ -86,6 +87,7 @@ export function controls(ctx){
     if(playing())action('pause')
   })
 
+  let rig=carriage(),addedPitch=0,lastYaw=0,fallen
   let feet=0,vy=0,eye=1.57,distance=0
   function spawn([x,z,yaw],pitch=-.08){
     clear()
@@ -95,11 +97,17 @@ export function controls(ctx){
     camera.position.set(x,feet+eye,z)
     camera.rotation.set(pitch,yaw,0,'YXZ')
     state.grounded=true
-    camera.fov=68
+    camera.fov=82
+    rig=carriage()
+    fallen=null
+    addedPitch=0
+    lastYaw=yaw
+    state.roll=state.deathElapsed=state.breathPhase=state.exertion=0
     camera.updateProjectionMatrix()
   }
   function update(dt){
     const pos=camera.position
+    camera.rotation.x-=addedPitch
     look((down('ArrowRight')-down('ArrowLeft'))*dt*670,(down('ArrowDown')-down('ArrowUp'))*dt*670)
     state.crouching=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight')
     state.running=!state.crouching&&!state.aiming&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
@@ -111,10 +119,11 @@ export function controls(ctx){
       state.crouching=state.running=false
       const source=ctx.survivors.grabber()
       if(source){
-        const dx=source.x-pos.x,dz=source.z-pos.z
+        const focus=ctx.survivors.grabFocus?.()??source
+        const dx=focus.x-pos.x,dz=focus.z-pos.z
         const turn=Math.atan2(-dx,-dz)-camera.rotation.y
         camera.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-14*dt))
-        const y=T.MathUtils.clamp(pos.y-.11,source.y+1.1,source.y+1.56)
+        const y=focus===source?source.y+1.46:T.MathUtils.clamp(focus.y,pos.y-.36,pos.y+.35)
         camera.rotation.x=T.MathUtils.damp(camera.rotation.x,Math.atan2(y-pos.y,Math.hypot(dx,dz)),13,dt)
       }
       if(pressed.delete('Space'))ctx.survivors.shove()
@@ -151,13 +160,29 @@ export function controls(ctx){
       }
     }
     eye=T.MathUtils.damp(eye,state.crouching?.94:1.57,15,dt)
-    pos.y=feet+eye
-    const target=state.aiming?52:state.running?71:68
+    const turn=(camera.rotation.y-lastYaw)/Math.max(.001,dt)
+    lastYaw=camera.rotation.y
+    const shift=rig.update(state,dt,turn,down('KeyD')-down('KeyA'))
+    pos.y=feet+eye+shift.height
+    addedPitch=shift.pitch
+    camera.rotation.x+=addedPitch
+    camera.rotation.z=state.roll
+    const target=state.aiming?56:state.running&&!state.reducedMotion?85:82
     if(Math.abs(camera.fov-target)>.01){
       camera.fov=T.MathUtils.damp(camera.fov,target,14,dt)
       camera.updateProjectionMatrix()
     }
     camera.updateMatrixWorld()
   }
-  return {lock,spawn,clear,update}
+  function death(dt){
+    const pos=camera.position
+    fallen??={y:pos.y,roll:camera.rotation.z,pitch:camera.rotation.x}
+    state.deathElapsed+=dt
+    const pose=collapse(fallen,ctx.level.height(pos.x,pos.z),state.deathElapsed,state.reducedMotion)
+    pos.y=pose.y
+    camera.rotation.z=state.roll=pose.roll
+    camera.rotation.x=pose.pitch
+    camera.updateMatrixWorld()
+  }
+  return {lock,spawn,clear,update,death,event:name=>rig.event(name)}
 }

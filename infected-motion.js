@@ -46,25 +46,20 @@ export function motionDriver(actor,bones,animations,height) {
   const retreat=clips.get('walk')[0]
   const backstep=retreat.tracks.filter(t=>t.channel.chain===1)
   const q=new T.Quaternion(),v=new T.Vector3()
-  const posture=[
-    [bones.Head,'z',.097*sin(actor.id*4.42)],
-    [bones.Chest,'x',.05*Math.cos(actor.id*3.4)],
-    [bones.UpperArmR,'x',.116*sin(actor.id*5.3)]
-  ]
   // Blend the trunk, legs and arms at different rates. When interrupted in
   // mid-swing the heavy arm takes longest to recover its resting position.
   const durationByChain={walk:[.22,.26,.27],idle:[.26,.28,.32],hit:[.111,.2,.17],
     interrupted:[.177,.21,.282],fall:[.16,.221,.221],lunge:[.17,.24,.19]}
   let current,sequence=-1,age=0,blend,lastAction,idleTime=actor.id*1.37
   const amount=[1,1,1]
-  let look=0,lean=0,alert=0,generation
+  let look=0,lean=0,alert=0,reach=0,generation
   return dt=>{
     const {action,elapsed,duration}=actor
     if(generation!==actor.generation) {
       generation=actor.generation
       sequence=-1
       lastAction=null
-      look=lean=alert=0
+      look=lean=alert=reach=0
     }
     const source=action==='grab' ? 'idle' : action==='shove' ? 'hit' : action
     const loop=action==='walk'||action==='idle'
@@ -113,7 +108,32 @@ export function motionDriver(actor,bones,animations,height) {
     alert=damp(alert,loop ? 1 : 0,13,dt)
     look=damp(look,loop ? actor.turnLead : 0,12,dt)
     lean=damp(lean,loop ? actor.turnRate*.026 : 0,8,dt)
-    for(const [bone,axis,offset] of posture) bone.rotation[axis]+=offset*alert*fade
+    // A limp lives in the supporting hip, opposite shoulder and head.
+    // Leave a lag between these joints instead of rocking the whole rig.
+    const side=actor.lead??1,limp=actor.limp??0,walk=actor.gait*Math.PI*2
+    const weight=alert*fade
+    const dragging=weight*limp
+    const close=1-smoothstep(actor.distance??10,1.2,4.8)
+    const intent=close*.72+(actor.rush??0)*.63
+    reach=damp(reach,loop ? intent : 0,loop ? 5.7 : 14,dt)
+    const hitch=.5+.5*sin(walk*side-.74)
+    const hunch=(actor.hunch??0)*.083
+    const arm=side>0 ? bones.UpperArmL : bones.UpperArmR
+    const hand=side>0 ? bones.HandL : bones.HandR
+    const fingers=side>0 ? bones.FingersL : bones.FingersR
+    const breathing=sin(idleTime*4.7+actor.id)
+    bones.Spine.rotation.z+=side*(dragging*hitch*.117+reach*.04)
+    bones.Spine.rotation.x+=weight*hunch+reach*.124
+    bones.Chest.rotation.z-=side*dragging*(.037+.037*sin(walk*side-1.4))
+    bones.Chest.rotation.y-=reach*side*.108
+    arm.rotation.x-=reach*(.474+.12*breathing)+dragging*hitch*.113
+    arm.rotation.z+=side*reach*.125
+    hand.rotation.y-=side*reach*.16
+    fingers.rotation.x+=reach*(.18+.12*breathing)
+    bones.Neck.rotation.x-=weight*hunch*.63+reach*.096
+    bones.Head.rotation.z+=side*weight*(.071+.055*breathing)-dragging*side*hitch*.075
+    bones.Head.rotation.x+=weight*T.MathUtils.clamp((1.5-(actor.eyeHeight??1.5))/Math.max(1,actor.distance??1),-.23,.32)
+    bones.Jaw.rotation.x+=reach*(.113+.059*breathing)
     bones.Head.rotation.y+=look*.52*fade
     bones.Chest.rotation.y+=look*.28*fade
     bones.Chest.rotation.z-=lean*fade
