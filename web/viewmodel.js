@@ -6,7 +6,7 @@ import { bracePose, supportingPose, cradleWrist } from '../shared/hold-motion.js
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
-import { meleePose } from '../shared/knife-motion.js'
+import { meleePose, swordTime } from '../shared/knife-motion.js'
 
 const { sin, cos, exp, PI } = Math
 const { clamp, lerp, damp, smoothstep } = T.MathUtils
@@ -330,6 +330,8 @@ export function createViewmodel(ctx) {
   let equip=state.weapon, holster=1, phase=0, sprint=0, moving=0, aim=0, duck=0
   let kick=1, shotSign=1, stumble=1, landing=1, reload=1, reloadTime=1.65
   let swing=1, swingTime=.62, combo=0, lastSlash=-10, actualTime=0, landed=false
+  const swordClock={}
+  let swordAge=0,swordStart=0
   let contact=false
   let guard=0, shove=1, pinned=false, pinAge=0
   let pickup=1
@@ -373,9 +375,11 @@ export function createViewmodel(ctx) {
         changing=null
         pinned=!!state.pinned
         pinAge=0
-        contact=landed=false
+        contact=false
+        if(equip!=='sword')landed=false
         lastSlash=-10
-        reload=swing=kick=shove=1
+        reload=kick=shove=1
+        if(equip!=='sword')swing=1
         break
       case 'shove':
         shove=0
@@ -383,15 +387,19 @@ export function createViewmodel(ctx) {
       case 'weapon':
         changing=null
         lastSlash=-10
-        contact=landed=false
+        contact=false
+        if(equip!=='sword')landed=false
         holster=0
         kick=1
-        reload=swing=1
+        reload=1
+        if(equip!=='sword')swing=1
         break
       case 'swing':
         equip=data.weapon||state.weapon
         holster=1
         swing=-1
+        swordAge=0
+        swordStart=actualTime
         swingTime=data.duration||equipment[equip].cadence
         combo=actualTime-lastSlash<swingTime+.57?(combo+1)%3:0
         landed=contact=false
@@ -430,13 +438,20 @@ export function createViewmodel(ctx) {
     landing+=dt
     stumble+=dt
     // Show the contact frame even when a long frame straddles it.
-    if (contact) {
+    if(equip==='sword'&&swing<1){
+      if(swing>=0)swordAge+=dt
+      swing=swordTime(swordClock,swordStart,swordAge,dt,landed)/swingTime
+      contact=false
+    }else if (contact) {
       swing=equipment[equip].contact/swingTime
       contact=false
     } else swing=swing<0 ? 0 : Math.min(1,swing+dt/swingTime)
     reload=reload<0 ? 0 : Math.min(1,reload+dt/reloadTime)
     holster=Math.min(1,holster+dt/swapDuration)
-    if(holster>=.44) equip=state.weapon
+    if(holster>=.44){
+      if(equip==='sword'&&state.weapon!==equip)swing=1
+      equip=state.weapon
+    }
     const melee=isMelee(equip),wide=equip==='scatter',quick=equip==='carbine',wood=equip==='ak'
     const broad=equip==='deagle'
     const heavy=equip==='sledge',long=equip==='sword'
@@ -547,6 +562,7 @@ export function createViewmodel(ctx) {
       state.swingSway=pose.sway
       state.swingDrive=drive
       state.swingImpact=impact
+      if(long&&(guard||equip!==state.weapon))state.swingSway=state.swingDrive=state.swingImpact=0
       // Shoulder leads. During the center pass the view can move freely,
       // but gait and inertia no longer drag the held object off the cue.
       rig.position.set(
@@ -557,14 +573,15 @@ export function createViewmodel(ctx) {
         r[3]-(.1*sprint+.1*air+(long||heavy?.39*low:0))*settle,
         r[4]+(-.021*dx+hit*.24)*settle,
         r[5]+.4*drop+(.38*sprint+inertia.roll-.43*low)*settle,'ZXY')
-      right.rotation.y=.11*pose.sway-.035*impact
+      right.rotation.y=long?0:.11*pose.sway-.035*impact
       if(heavy){
         support.position.set(0,pose.grip,0)
         support.rotation.set(.014,pose.gripTurn,.07,'ZXY')
       }
       free.position.set(l[0]+dx*.49,l[1]+dy*.61-lower-dip*2-24*carry,l[2]+2.5*sprint+inertia.z*.71)
       free.rotation.set(l[3],l[4],l[5]-inertia.roll*.36,'YXZ')
-      leadElbow.set(27+6.7*pose.sway,-29+5.5*drive-3*impact,3-6*drive)
+      if(long)leadElbow.set(pose.elbowX,pose.elbowY,pose.elbowZ)
+      else leadElbow.set(27+6.7*pose.sway,-29+5.5*drive-3*impact,3-6*drive)
       trailElbow.set(-26+3*pose.sway,-30-3*drive,5)
     }
     rig.updateMatrix()

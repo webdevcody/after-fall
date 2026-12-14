@@ -248,3 +248,55 @@ test('native hand props are exclusive through the whole loadout and clear on lea
   clear()
   assert.equal(actors.size,0)
 })
+
+test('sword camera pieces clear the lens and the eastern wall on all three animations',async()=>{
+  const {camera,state,actors,eye,step,clear,enemies}=await fixture()
+  const geometry=Object.fromEntries(['sword','right','left','free'].map(id=>[id,verticesOf(id)]))
+  state.weapon='sword'
+  camera.rotation.y=-Math.PI/2
+  camera.position.z=-13.34
+  eye.camera=82*Math.PI/180
+  const q=new Vector3()
+  const slope=Math.tan(eye.camera/2)
+  for(const x of [18.3,20.0785]){
+    camera.position.x=x
+    for(let n=0;n<30;n++)step()
+    let nearest=Infinity,farthest=0
+    for(let combo=0;combo<3;combo++){
+      state.swingAt=state.time
+      for(let i=0;i<47;i++){
+        if(i===14&&combo!==1)state.hitAt=state.time+1/60
+        step()
+        const held=[...actors].find(a=>a.handsword)
+        for(const [id,points] of Object.entries(geometry)){
+          const actor=[...actors].find(a=>a['hand'+id])
+          assert.equal(actor.size[2],held.size[2])
+          const matrix=modelMatrix(actor)
+          for(const p of points){
+            q.copy(p).applyMatrix4(matrix)
+            const half=-q.z*slope
+            if(Math.abs(q.x)>half*2.4||Math.abs(q.y)>half)continue
+            nearest=Math.min(nearest,-q.z)
+            farthest=Math.max(farthest,-q.z)
+          }
+        }
+      }
+    }
+    assert.ok(Number.isFinite(nearest)&&nearest>.05,'near-plane cut at '+nearest)
+    if(x>20)assert.ok(farthest>0&&farthest<.22,'wall overlap at '+farthest)
+  }
+  camera.position.x=18.3
+  for(let n=0;n<45;n++)step()
+  const held=[...actors].find(a=>a.handsword)
+  const open=held.size[2]
+  enemies.push({x:18.84,z:camera.position.z,y:0,hp:10,scale:1})
+  for(let n=0;n<18;n++)step()
+  assert.ok(held.size[2]<open)
+  enemies[0].hp=0
+  for(let n=0;n<55;n++)step()
+  assert.equal(held.size[2],open)
+  state.grabbed=state.pinned=true
+  for(let n=0;n<9;n++)step()
+  assert.ok(!held.handsword&&held.handpush)
+  clear()
+})

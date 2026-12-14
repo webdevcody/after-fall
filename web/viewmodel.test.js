@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createViewmodel} from './viewmodel.js'
 import {cases,caseMarks} from '../shared/case-marks.js'
-import {playerState,equipment,isMelee} from '../shared/campaign.js'
+import {playerActions,playerState,equipment,isMelee} from '../shared/campaign.js'
 import {createPickupModel} from '../shared/models/arena-models.js'
 import {handMotion} from '../shared/hand-motion.js'
 import {cradleWrist} from '../shared/hold-motion.js'
@@ -394,4 +394,89 @@ for(const id of ['ak','carbine','scatter','pistol','deagle'])test(id+' shows two
   vm.event('start')
   frame(.42)
   assert.ok(old.visible&&!fresh.visible&&old.position.distanceTo(seat)<1e-6)
+})
+
+test('sword stays legible and crosses the center once per attack at low and high frame rates',t=>{
+  const {state,vm,eye,overlay,model}=fixture(t,'sword')
+  const glove=overlay.getObjectByName('Grip hand')
+  const sleeve=overlay.getObjectByName('Right sleeve')
+  const free=overlay.getObjectByName('Counterbalance hand')
+  const other=overlay.getObjectByName('Left sleeve')
+  const handPoint=new T.Vector3(3,-.47,7.16)
+  const sample=(x,y)=>model.localToWorld(new T.Vector3(x,y,0)).project(eye)
+  const marker=()=>sample(0,43.5)
+  for(const rate of [12,24,30,60,120]){
+    const input={pressed:new Set(),fire:true}
+    let starts=0,contacts=0,centerPasses=0,hitNow=false,minimum=Infinity,postContact=0
+    const actions=playerActions({state,input,emit(name,data){
+      if(name==='swing'&&++starts===3)input.fire=false
+      vm.event(name,data)
+    },survivors:{attack(weapon){
+      hitNow=true
+      if(++contacts!==2)vm.event('hit',{weapon})
+    }}})
+    state.reducedMotion=rate===24
+    vm.event('start')
+    vm.update(2)
+    for(let i=0;i<rate*2.85;i++){
+      state.time+=1/rate
+      actions.update(1/rate)
+      vm.update(1/rate)
+      vm.render()
+      for(const [hand,cuff] of [[glove,sleeve],[free,other]]){
+        const wrist=hand.localToWorld(handPoint.clone())
+        assert.ok(wrist.distanceTo(cuff.getWorldPosition(new T.Vector3()))<1e-7)
+      }
+      const mark=marker(),atCenter=Math.hypot(mark.x,mark.y)<1e-6
+      if(atCenter)centerPasses++
+      if(hitNow){
+        assert.ok(atCenter,rate+' Hz lost the cue on action '+contacts)
+        hitNow=false
+        postContact=1
+      }else if(postContact){
+        assert.ok(!atCenter,'paused at center')
+        postContact=0
+      }
+      const tip=sample(-3.38,80),base=sample(0,10.9)
+      minimum=Math.min(minimum,Math.hypot((tip.x-base.x)*640,(tip.y-base.y)*360))
+      assert.ok(Math.max(Math.abs(tip.x),Math.abs(tip.y))<1,'tip left the screen at '+rate+' Hz')
+    }
+    assert.ok(minimum>245,'collapsed to '+minimum+' px at '+rate+' Hz')
+    assert.deepEqual([starts,contacts,centerPasses],[3,3,3])
+    assert.ok(Math.abs(state.swingSway)+state.swingDrive+state.swingImpact<1e-6)
+  }
+})
+
+test('the sword rises smoothly from exploration, clears during a pin and releases on a switch',t=>{
+  const {vm,state,model,overlay}=fixture(t,'sword',{visibleThreat:()=>null})
+  const tick=n=>{for(let i=0;i<n;i++)vm.update(1/60);vm.render()}
+  const begin=()=>vm.event('swing',{weapon:'sword',duration:equipment.sword.cadence})
+  tick(65)
+  assert.ok(state.fpvRaised<.01)
+  begin()
+  tick(1)
+  assert.ok(state.fpvRaised>0&&state.fpvRaised<.2)
+  tick(10)
+  assert.ok(state.fpvRaised>.98)
+  const before=model.matrixWorld.clone()
+  vm.update(0)
+  vm.render()
+  assert.ok(model.matrixWorld.equals(before))
+  state.grabbed=state.pinned=true
+  vm.event('grab')
+  tick(10)
+  assert.ok(!model.visible&&overlay.getObjectByName('Shove right').visible)
+  assert.equal(state.swingDrive,0)
+  state.grabbed=state.pinned=false
+  vm.event('shove')
+  tick(50)
+  begin()
+  tick(16)
+  const previous=model.parent.position.clone()
+  state.weapon='knife'
+  vm.event('weapon',{weapon:'knife'})
+  tick(1)
+  assert.ok(previous.distanceTo(model.parent.position)<8,'outgoing hand snapped to rest')
+  tick(26)
+  assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
 })

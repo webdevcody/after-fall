@@ -1,7 +1,7 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
 import {bracePose,supportingPose,cradleWrist,cupped} from '../../shared/hold-motion.js'
 import {exchange,insertBits} from '../../shared/reload-motion.js'
-import {meleePose} from '../../shared/knife-motion.js'
+import {meleePose,swordTime} from '../../shared/knife-motion.js'
 
 // Native Spawn attachments have a bottom-center anchor. The baked palm
 // transform lets the whole attachment pivot around the original glove.
@@ -93,7 +93,7 @@ function align(point,roll,convergence){
   return product([-y/length,x/length,0,z/length],turn(0,0,roll))
 }
 
-export function pose(poses,s,dt){
+export function pose(poses,s,dt,wall=0,lens=.755){
   const t=s.time||0
   const last=s.pose||(s.pose={})
   const motion=(key,value,rate)=>last[key]=mix(last[key]||0,value,1-exp(-rate*dt))
@@ -126,6 +126,7 @@ export function pose(poses,s,dt){
   // The host toggles this bit on completion only. The current finish is
   // stable across missed snapshots, pauses and pickup count changes.
   const alternate=!!(s.insertMask&insertBits[id])
+  if(long&&(s.grabbed||id!==s.weapon||s.swingAt<s.weaponAt))last.melee=null
   if(guard>.45&&poses.shove){
     const extend=ease(shove,.02,.147)-ease(shove,.19,.345)
     const pull=1-extend
@@ -146,27 +147,43 @@ export function pose(poses,s,dt){
       last.swing=when
       last.melee=id
     }
-    const age=when<(s.weaponAt??-100)?cadence:t-when
+    const outgoing=long&&id!==s.weapon
+    const age=!outgoing&&when<(s.weaponAt??-100)?cadence:t-when
     const hit=s.hitAt>=when+contact-.041&&s.hitAt<=when+contact+.12
     // The simulation delivers a contact on the first tick crossing contact.
     // Show that pose once even on a long frame, then smoothly catch up.
     const elapsed=t-s.hitAt
     const delay=hit?(s.hitAt-when-contact)*(1-ease(elapsed,0,.24)):0
-    const a=meleePose(id,age-delay,last.combo,hit)
+    const phase=long?swordTime(last.sword??={},when,age,dt,hit):age-delay
+    const a=meleePose(id,phase,last.combo,hit)
     const r=a.right,l=a.left,settle=1-a.travel
     s.swingSway=a.sway
     s.swingDrive=a.drive
     s.swingImpact=a.impact
+    if(long&&(guard||outgoing))s.swingSway=s.swingDrive=s.swingImpact=0
     const target=[r[0]*.01+(dx-.03*run+.03*low)*settle,
       r[1]*.01+(dy-.02*run)*settle-(long?.94:heavy?.81:.73)*drop-(long?.73:heavy?.65:.42)*low,
       r[2]*.01+(.04*run+inertia.z*.01)*settle]
     // The right pose uses ZXY. Its roll happens about the camera axis.
     const roll=r[5]+.4*drop+(.38*run+inertia.roll-.43*low)*settle
     const yaw=r[4]-.021*dx*100*settle
-    const pitch=r[3]-(.1*run+(s.grounded===false?.1:0)+(long||heavy?.39*low:0))*settle
+    let pitch=r[3]-(.1*run+(s.grounded===false?.1:0)+(long||heavy?.39*low:0))*settle
+    // At a wall, keep the tip inside the foreground layer and the
+    // sleeves clear of the near plane. Pivot about the same painted
+    // center as the open-space pose, preserving the contact projection.
+    const fold=long?wall:0
+    if(fold){
+      target[2]-=.113*fold
+      const limit=Math.asin(unit((.835+target[2]*lens)/.8))
+      const raised=mix(pitch,Math.max(-limit,pitch),fold)
+      const offset=.435*(cos(raised)-cos(pitch))
+      target[0]+=sin(roll)*offset
+      target[1]-=cos(roll)*offset
+      pitch=raised
+    }
     const q=product(turn(0,0,roll),product(turn(0,pitch,0),turn(yaw,0,0)))
     const result=attach(id,base,anchor,target,product(q,inverse(base.orientation)))
-    const elbow=[-.26+.03*a.sway,-.3-.03*a.drive,.05]
+    const elbow=[-.26+.03*a.sway-.12*fold,-.3-.03*a.drive-.12*fold,.05-.2*fold]
     if(heavy){
       const support=localPoint(target,q,0,a.grip*.01,0)
       const hand=product(q,product(turn(0,0,.07),product(turn(0,.014,0),turn(a.gripTurn,0,0))))
@@ -176,12 +193,15 @@ export function pose(poses,s,dt){
     }else{
       const free=poses.free
       const freeTarget=[l[0]*.01+dx*.49,l[1]*.01+dy*.61-.73*drop-.24*low,
-        l[2]*.01+.025*run+inertia.z*.0071]
+        l[2]*.01+.025*run+inertia.z*.0071-.074*fold]
       const freeQ=turn(l[4],l[3],l[5]-inertia.roll*.36)
       result.free=attach('free',free,free.pivot,freeTarget,product(freeQ,inverse(free.orientation)))
       result.left=sleeve('left',poses,result.free.focus,localPoint(freeTarget,freeQ,-.03,-.0047,.0716),elbow)
     }
     result.right=sleeve('right',poses,result.focus,localPoint(target,q,.03,-.0047,.0716),
+      // Aim the unseen elbow slightly farther out in the native lens.
+      // This keeps the cuff intact at the very edge of a 2.4:1 view.
+      long?[a.elbowX*.01+.045+.055*fold,a.elbowY*.01-.04-.06*fold,a.elbowZ*.01-.10-.10*fold]:
       [.27+.067*a.sway,-.29+.055*a.drive-.03*a.impact,.03-.06*a.drive])
     return result
   }

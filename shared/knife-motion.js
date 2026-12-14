@@ -123,36 +123,111 @@ function swings(duration,ready){
 }
 const sweep=swings(.77,[21.4,-18.7,-45.9,-.97,-.39,.24])
 const weight=swings(1.18,[26.6,-24.1,-45.8,-.68,.22,.274])
+// The long silhouette needs room to travel across the image. Each track
+// leads with the shoulder and rotates the painted face into view while
+// the palm follows a shallower, separate arc. No screen-space trails.
 const sword=[
   sweep(
-    [.082,26.9,-12.9,-37.1,-.68,-.54,-.14],
-    [.149,30.3,-5.2,-40.1,-.73,-.27,-.37],
-    [.196,26.2,-3.6,-47.3,-.89,.03,.31],
-    crossing(.245,43.5,-1.02,1.18,.23,-52.9),
-    [.307,-3.4,-8.4,-53.3,-.83,-.22,1.67],
-    [.383,-14.1,-13.8,-39.4,-.65,-.64,2.23],
-    [.465,-8.89,-18.62,-36.6,-.66,-.79,2.17],
-    [.573,9.57,-23.8,-38.1,-.97,-.52,1.61],
-    [.702,22.75,-18.3,-44.1,-1.03,-.31,.11]),
+    [.058,27.62,-16.7,-41.38,-.86,-.57,.043],
+    [.121,33.58,-11.78,-41.8,-.76,-.63,-.29],
+    [.157,35.48,-8.75,-45.07,-.695,-.49,-.178],
+    [.199,36.9,-9.27,-51.96,-.59,-.25,.435],
+    crossing(.245,43.5,-.5,1.17,-.09,-57.5),
+    [.286,24.82,-14.64,-58.63,-.49,-.12,1.47],
+    [.344,8.13,-10.93,-55.4,-.468,-.23,1.648],
+    [.408,-.68,-11.4,-50.33,-.476,-.429,1.817],
+    [.472,.47,-13.97,-45.25,-.529,-.55,1.791],
+    [.559,9.44,-20.71,-42.86,-.733,-.656,1.234],
+    [.651,19.65,-21.04,-43.85,-.923,-.526,.391],
+    [.699,23.58,-19.81,-44.61,-.937,-.327,.068]),
   sweep(
-    [.076,12.1,-17.2,-39.91,-.87,-.6,1.08],
-    [.137,-9.2,-12.3,-37.2,-.73,-.31,1.71],
-    [.186,-17.2,-10.92,-42.31,-.92,-.11,1.2],
-    crossing(.245,43.5,-1.05,-.42,.29,-52.2),
-    [.305,21.41,-14.8,-48.36,-.89,.18,-.93],
-    [.388,30.1,-8.67,-37.9,-.51,-.49,-.62],
-    [.49,28.77,-13.7,-35.9,-.61,-.59,-.27],
-    [.68,19.9,-21.31,-43.1,-1.04,-.35,.4]),
+    [.042,16.76,-18.58,-42.39,-.84,-.53,.68],
+    [.10,1.35,-15.7,-40.68,-.68,-.6,1.153],
+    [.147,-9.75,-13.6,-44.17,-.683,-.513,.921],
+    [.194,-22.13,-18.73,-50.51,-.74,-.27,.131],
+    crossing(.245,43.5,-.619,-.889,-.11,-57.25),
+    [.294,-11.61,-23.81,-58.92,-.476,-.173,-1.241],
+    [.347,9.43,-18.26,-54.16,-.491,-.237,-1.217],
+    [.413,22.95,-12.11,-48.42,-.56,-.28,-.955],
+    [.48,28.65,-11.78,-44.01,-.67,-.51,-.549],
+    [.572,26.35,-16.5,-40.95,-.82,-.57,-.016],
+    [.692,18.43,-21.31,-44.61,-1.023,-.422,.513]),
   sweep(
-    [.091,28.96,-10.88,-40.16,-.73,-.5,.08],
-    [.162,23.5,4.86,-43.2,-.48,-.29,.21],
-    [.206,19.87,-1.29,-48.79,-.79,.07,.44],
-    crossing(.245,43.5,-1.01,.61,.22,-53.47),
-    [.315,3.68,-24.41,-50.73,-1.17,-.27,1.2],
-    [.409,-2.46,-28.46,-42.09,-1.45,-.42,1.47],
-    [.542,9.56,-24.3,-39.67,-1.39,-.31,.96],
-    [.681,23.13,-17.63,-43.71,-.93,-.41,.13])
+    [.062,29.11,-14.14,-41.9,-.77,-.53,-.025],
+    [.119,25.12,-8.81,-46.44,-.747,-.61,-.143],
+    [.165,21.49,-3.86,-51.13,-.729,-.41,.04],
+    [.201,19.21,-12.78,-54.49,-.686,-.15,.218],
+    crossing(.245,43.5,-.698,.478,.13,-60.06),
+    [.299,7.09,-28.78,-59.88,-.581,.04,.96],
+    [.36,-3.43,-23.58,-53.87,-.474,-.19,1.42],
+    [.428,-4.1,-20.76,-47.92,-.557,-.468,1.68],
+    [.532,4.78,-20.52,-44.41,-.836,-.64,1.231],
+    [.686,17.86,-21.06,-44.12,-1.027,-.431,.487])
 ]
+const balance=swings(.77,loose)
+const swordLeft=[
+  balance(
+    [.116,-13.76,-14.08,-48.12,.317,-.63,-.62],
+    [.183,-16.4,-16.4,-47.03,.33,-.61,-.7],
+    [.284,-24.53,-23.5,-40.23,.15,-.24,-.62],
+    [.402,-27.93,-32.56,-36.65,.14,-.24,-.43],
+    [.57,-23.9,-24.74,-41.47,.24,-.44,-.69],
+    [.681,-15.67,-20.73,-43.34,.21,-.41,-.47]),
+  balance(
+    [.125,-23.21,-25.03,-38.4,.11,-.25,-.36],
+    [.247,-28.53,-32.41,-37.42,.07,-.14,-.29],
+    [.372,-21.59,-22.5,-43.44,.21,-.48,-.54],
+    [.461,-15.18,-15.97,-47.76,.345,-.62,-.76],
+    [.602,-14.7,-18.75,-44.26,.23,-.5,-.54]),
+  balance(
+    [.115,-13.61,-13.24,-48.63,.42,-.61,-.76],
+    [.206,-16.47,-15.64,-46.43,.28,-.57,-.65],
+    [.31,-23.8,-23.63,-40.04,.12,-.28,-.435],
+    [.447,-25.95,-33.24,-37.86,.07,-.19,-.39],
+    [.621,-19.12,-22.88,-43.57,.19,-.485,-.56])
+]
+
+function swordPose(age,v,hit,out){
+  const time=.77*clip(age/.77)
+  const tau=Math.max(0,time-.245)
+  const side=v===1?-1:1
+  // Compression on contact slows the same continuous arc. Release that
+  // time before recovery so repeating never resets a moving wrist.
+  const lag=hit?.048*(1-exp(-tau/.055))*(1-ease(tau,.086,.355)):0
+  const jolt=hit?sin(51*tau)*exp(-tau*18)*ease(tau,0,.012)*(1-ease(tau,.135,.286)):0
+  const t=time-lag
+  sword[v](t,out.right)
+  swordLeft[v](time-.41*lag,out.left)
+  out.right[2]+=4.8*jolt
+  out.right[3]+=.066*jolt
+  out.right[4]-=.127*side*jolt
+  out.left[1]-=1.18*jolt
+  out.travel=ease(t,.018,.185)-ease(t,.355,.64)
+  out.drive=ease(t,.05,.241)-ease(t,.324,.674)
+  out.sway=side*(.445*ease(t,0,.137)-1.131*ease(t,.137,.331)+.791*ease(t,.392,.64)-.105*ease(t,.653,.77))
+  out.impact=hit?sin(PI*ease(tau,0,.125)):0
+  out.elbowX=31.2+12.6*out.drive+5.88*out.sway
+  out.elbowY=-33.2-4.3*out.drive-2.2*out.impact
+  out.elbowZ=3-5.93*out.drive
+  return out
+}
+// Both renderers show the crossing once on the same tick as gameplay,
+// even on a miss. Carry a late tick into the follow-through, never the
+// start of the next action. A delayed hit message cannot rewind the pose.
+export function swordTime(clock,start,age,dt,landed){
+  if(clock.start!==start){
+    clock.start=start
+    clock.cross=null
+    clock.lead=Math.min(.016,dt*.43)
+  }
+  if(age>=.77)return .77
+  if(clock.cross===null){
+    if(!landed&&age<.245)return Math.max(0,age-clock.lead*ease(age,.03,.187))
+    clock.cross=age<.38?age:.245
+  }
+  return age-(clock.cross-.245)*(1-ease(age,clock.cross,.572))
+}
+
 const sledge=[
   weight(
     [.105,25.46,-18.62,-42.11,-.64,.2,.33],
@@ -188,6 +263,7 @@ const sledge=[
 
 export function meleePose(id,age,variant=0,hit=false,out={right:[],left:[]}){
   if(id==='knife')return knifePose(age,variant,hit,out)
+  if(id==='sword')return swordPose(age,variant%3,hit,out)
   const heavy=id==='sledge'
   const contact=heavy?.41:.245,duration=heavy?1.18:.77
   const t=duration*clip(age/duration),v=variant%3
@@ -199,8 +275,7 @@ export function meleePose(id,age,variant=0,hit=false,out={right:[],left:[]}){
     (1-ease(tau,.081,heavy?.52:.34)):0
   const phase=(t-lag)/contact
   const returnAge=(tau-lag)/(duration-contact)
-  const motion=heavy?sledge:sword
-  motion[v](t-lag,out.right)
+  sledge[v](t-lag,out.right)
   left[v](t/duration*.62,out.left)
   out.right[2]+=(heavy?7.53:4.7)*jolt
   out.right[3]+=(heavy?.24:.16)*jolt

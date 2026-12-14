@@ -6,7 +6,7 @@ import {poses,layout} from './assets.js'
 const radians=Math.PI/180
 const stock=new Map()
 const pieces={}
-let current=null,held=null,lamp=null,rim=null,lastId='',scale=0,tuck=0,lower=0
+let current=null,held=null,lamp=null,rim=null,lastId='',scale=0,tuck=0,lower=0,fold=0
 let plain=null,striped=null
 
 function createStock(p){
@@ -51,7 +51,7 @@ function clear(){
   if(rim)destroy(rim)
   held=lamp=rim=null
   lastId=''
-  tuck=0
+  tuck=fold=0
 }
 
 function inserts(eye){
@@ -195,7 +195,16 @@ export function hands(game,eye,dt){
     if(slot&&(p.readyAt>s.time||slot.type!==p.type))discard(p,slot)
     if(p.readyAt<=s.time&&slot?.type!==p.type)stock.set(p,createStock(p))
   }
-  const frame=pose(poses,s,dt)
+  // The sword is also a scene attachment. Ease into a shallower
+  // silhouette at arm's length without touching the collision model.
+  if(s.weapon==='sword'){
+    const close=Math.max(0,Math.min(1,(.57-clearance(game))/.31))
+    const target=close*close*(3-2*close)
+    fold+=(target-fold)*(1-Math.exp(-dt*(target>fold?43:14)))
+    if(Math.abs(target-fold)<.0001)fold=target
+  }else if(lastId!=='sword')fold=0
+  const cameraSlope=Math.tan((eye.camera||1.2)/2)
+  const frame=pose(poses,s,dt,fold,fold?Math.tan(66.5*radians/2)/cameraSlope:0)
   const id=frame.id
   // The long silhouettes continue past the bottom edge. Push the entire
   // assembly out of the near plane, scaling every camera offset equally
@@ -207,10 +216,10 @@ export function hands(game,eye,dt){
     if(Math.abs(target-tuck)<.0001)tuck=target
   }else tuck=0
   lower=tuck*(frame.tuckDepth||0)
-  const depth=frame.cradle?.50-.31*tuck:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
+  const depth=frame.cradle?.50-.31*tuck:id==='sword'?.39-.14*fold:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
-  const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
+  const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/cameraSlope))
   place(held,frame,lens)
   showInserts(frame,lens)
   pieces.free.handfree=!!frame.free

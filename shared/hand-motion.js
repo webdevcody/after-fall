@@ -35,8 +35,10 @@ export function handMotion({camera,state,survivors}){
     switch(name){
       case 'shot':
       case 'swing':
-        // A legitimate first click has no delay, even from a relaxed stance.
         hold=2.3
+        // Keep the actual relaxed height as the start of the longer arc.
+        // Its anticipation brings the hand fully into view before contact.
+        if(name==='swing'&&state.weapon==='sword')break
         lift.snap(1)
         lower.snap(1)
         break
