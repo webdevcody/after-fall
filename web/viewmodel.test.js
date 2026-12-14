@@ -109,13 +109,10 @@ for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects 
 
 for(const id of ['ak','carbine','scatter'])test(id+' centers its whole silhouette after raising and returning from motion',t=>{
   const {state,camera,eye,frame,model}=fixture(t,id)
-  // Check the actual rounded surface above the palm, independent of the
-  // center marker. No part of the extended case model belongs in this rig.
-  for(const mesh of model.children){
-    const {position}=mesh.geometry.attributes
-    for(let i=0;i<position.count;i++)assert.ok(position.getZ(i)<6.1,'rear geometry visible')
-  }
-  const sections=[4.79,5.16,5.385,5.525,5.69,5.812,5.911,6.019].map(z=>{
+  // Sample the rendered shape itself, from the narrow section to the
+  // broad lower edge. A centered ring alone can mask a skewed foreground.
+  const contour=id==='carbine'?[12.83,15.97,18.19]:[12.42,14.49,18.29]
+  const sections=[...contour,21.26,22.56,24.43,26.72].map(z=>{
     const box=new T.Box3()
     for(const mesh of model.children){
       const p=mesh.geometry?.attributes.position
@@ -172,15 +169,16 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
 })
 
 // Projection can hide a sleeve passing through the foreground. A common
-// local height plane must separate the visible return from the jacket,
+// diagonal plane must separate the entire rear contour from the jacket,
 // even as both shapes overlap on screen during the exchange.
 function jacketClearance(model,arm){
+  const normal=new T.Vector3(1,-1.2,-.89).normalize()
   const p=new T.Vector3(),matrix=new T.Matrix4()
-  let limit=Infinity
+  let limit=-Infinity
   for(const child of model.children){
     const a=child.geometry.attributes.position
-    for(let i=0;i<a.count;i++)if(a.getZ(i)>=4.79&&a.getY(i)>5.29){
-      limit=Math.min(limit,a.getY(i))
+    for(let i=0;i<a.count;i++)if(a.getZ(i)>=10){
+      limit=Math.max(limit,p.fromBufferAttribute(a,i).dot(normal))
     }
   }
   assert.ok(Number.isFinite(limit))
@@ -191,8 +189,8 @@ function jacketClearance(model,arm){
       matrix.copy(model.matrixWorld).invert().multiply(mesh.matrixWorld)
       const a=mesh.geometry.attributes.position
       for(let i=0;i<a.count;i++){
-        const y=p.fromBufferAttribute(a,i).applyMatrix4(matrix).y
-        gap=Math.min(gap,limit-y)
+        const d=p.fromBufferAttribute(a,i).applyMatrix4(matrix).dot(normal)
+        gap=Math.min(gap,d-limit)
       }
     })
     return gap
@@ -550,6 +548,34 @@ for(const id of ['pistol','deagle','ak','carbine','scatter'])test(id+' compresse
       if(reduced)assert.ok(push<previous*.31)
       else assert.ok(push>.035&&push<.08,id+' pressure '+push)
       previous=push
+    }
+  }
+})
+
+for(const id of ['carbine','ak','scatter'])test(id+' keeps the full mesh but frames the end outside the lens',t=>{
+  const {state,vm,model,overlay,eye}=fixture(t,id)
+  const hand=overlay.getObjectByName('Fitted hand')
+  const end=[]
+  for(const mesh of model.children){
+    const a=mesh.geometry.attributes.position
+    for(let i=0;i<a.count;i++)if(a.getZ(i)>=26)end.push(new T.Vector3().fromBufferAttribute(a,i))
+  }
+  assert.ok(end.some(p=>p.z>=26.72-1e-5),'missing full-length art')
+  const point=new T.Vector3()
+  for(let i=0;i<290;i++){
+    state.running=state.moving=i>=30&&i<60
+    state.aiming=i>=82&&i<130
+    if(i===60||i===110)vm.event('shot',{weapon:id})
+    if(i===150)vm.event('reload',{duration:2})
+    vm.update(1/60)
+    vm.render()
+    if(i<20)continue
+    assert.ok(hand.visible)
+    for(const v of end){
+      point.copy(v).applyMatrix4(model.matrixWorld).applyMatrix4(eye.matrixWorldInverse)
+      if(point.z>=0)continue
+      point.applyMatrix4(eye.projectionMatrix)
+      assert.ok(Math.abs(point.x)>1||Math.abs(point.y)>1,'end in frame at '+i)
     }
   }
 })

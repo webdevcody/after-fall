@@ -133,13 +133,13 @@ function select(id,depth){
 // Keep the long foreground mesh on the player's side of nearby geometry.
 // Measure clearance along the view, with a small margin for the off-center
 // wrist. A wall behind the camera or a low curb never lowers the hands.
-function clearance(game){
+function clearance(game,radius=.68){
   const {position:p,rotation:r}=game.camera
   const x=-Math.sin(r.y),z=-Math.cos(r.y)
   const lowest=p.y-.42+Math.min(0,Math.sin(r.x)*.56)
-  let gap=.68
+  let gap=radius
   for(const w of layout.walls){
-    if(w[4]<lowest||p.x<w[0]-.68||p.z<w[1]-.68||p.x>w[2]+.68||p.z>w[3]+.68)continue
+    if(w[4]<lowest||p.x<w[0]-radius||p.z<w[1]-radius||p.x>w[2]+radius||p.z>w[3]+radius)continue
     const a=Math.max(w[0]-p.x,Math.min(0,w[2]-p.x))
     const b=Math.max(w[1]-p.z,Math.min(0,w[3]-p.z))
     const toward=x*a+z*b
@@ -149,20 +149,20 @@ function clearance(game){
   }
   for(const o of layout.obstacles){
     if(o[3]<lowest||Math.abs(o[0]-p.x)>o[2]+gap||Math.abs(o[1]-p.z)>o[2]+gap)continue
-    gap=Math.min(gap,roundGap(o[0]-p.x,o[1]-p.z,o[2],x,z))
+    gap=Math.min(gap,roundGap(o[0]-p.x,o[1]-p.z,o[2],x,z,radius))
   }
   for(const e of game.enemies){
     if(e.hp<=0||e.y+(e.crawling?.7:1.9)*e.scale<lowest||e.y>p.y+.3)continue
-    gap=Math.min(gap,roundGap(e.x-p.x,e.z-p.z,.32*e.scale,x,z))
+    gap=Math.min(gap,roundGap(e.x-p.x,e.z-p.z,.32*e.scale,x,z,radius))
   }
   return gap
 }
 
-function roundGap(a,b,r,x,z){
+function roundGap(a,b,r,x,z,radius){
   const along=x*a+z*b
-  if(along<=0||along>r+.68)return .68
+  if(along<=0||along>r+radius)return radius
   const side=Math.max(0,Math.abs(x*b-z*a)-.08)
-  if(side>=r)return .68
+  if(side>=r)return radius
   return along-Math.sqrt(r*r-side*side)
 }
 
@@ -208,18 +208,20 @@ export function hands(game,eye,dt){
   const frame=pose(poses,s,dt,fold,fold?Math.tan(66.5*radians/2)/cameraSlope:0)
   const id=frame.id
   const compact=frame.compactDepth
-  // The sleeves continue past the bottom edge. Push the entire
-  // assembly out of the near plane, scaling every camera offset equally
-  // so framing and wrist contacts hold even during the action tilt.
+  // Map every offset and mesh together to keep projected size fixed.
+  // Allow extra depth for the ultrawide lens during rapid turns. Only
+  // lower the hands once the player is within 1.56 of an obstruction.
+  const room=frame.cradle?Math.max(.22,clearance(game,1.74)):0
   if(frame.cradle||compact){
-    const free=Math.max(0,clearance(game)-.22)/.46
-    const target=Math.max(0,1-free*free)
-    tuck+=(target-tuck)*(1-Math.exp(-dt*(target>tuck?42:12)))
+    const free=Math.max(0,(frame.cradle?room:clearance(game))-.22)
+    const target=frame.cradle?Math.max(0,1-free/1.34)**2:Math.max(0,1-(free/.46)**2)
+    const response=frame.cradle?110:42
+    tuck+=(target-tuck)*(1-Math.exp(-dt*(target>tuck?response:12)))
     if(Math.abs(target-tuck)<.0001)tuck=target
   }else tuck=0
   lower=tuck*(frame.tuckDepth||0)
   const depth=compact?compact+(.255-compact)*tuck:
-    frame.cradle?.50-(.31-.014*s.pose.aim)*tuck:id==='sword'?.39-.14*fold:
+    frame.cradle?Math.min(room,1.73-1.51*tuck):id==='sword'?.39-.14*fold:
     id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
