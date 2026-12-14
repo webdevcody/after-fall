@@ -42,7 +42,7 @@ async function fixture(){
   const camera={position:{x:1.15,y:1.57,z:22.82},rotation:{x:0,y:0}}
   const game={state,supplies:[pickup],camera,enemies:[]}
   const eye={camera:1.35}
-  const step=()=>{state.time+=1/60;device.adapter.hands(game,eye,1/60)}
+  const step=(dt=1/60)=>{state.time+=dt;device.adapter.hands(game,eye,dt)}
   return {actors,pickup,state,eye,step,camera,enemies:game.enemies,clear:()=>device.adapter.hands(null,eye,0)}
 }
 
@@ -299,4 +299,36 @@ test('sword camera pieces clear the lens and the eastern wall on all three anima
   for(let n=0;n<9;n++)step()
   assert.ok(!held.handsword&&held.handpush)
   clear()
+})
+
+test('a sprint ending at the service wall cannot clip the moving sword on the contact frame',async()=>{
+  const points=verticesOf('sword')
+  const wall=20.2985,q=new Vector3()
+  for(const rate of [12,30,60,120]){
+    const {camera,state,actors,eye,step,clear}=await fixture()
+    const dt=1/rate
+    state.weapon='sword'
+    camera.rotation.y=-Math.PI/2
+    camera.position.z=-12.2
+    eye.camera=82*Math.PI/180
+    for(let arc=0;arc<3;arc++){
+      state.running=state.moving=true
+      camera.position.x=wall-.79
+      for(let i=0;i<Math.floor(rate*.4);i++)step(dt)
+      state.swingAt=state.time+dt
+      for(let frame=0;frame<=Math.ceil(rate*equipment.sword.cadence);frame++){
+        const gap=Math.min(.79,Math.max(.22,.22+(.25-frame*dt)*5.1))
+        camera.position.x=wall-gap
+        state.running=state.moving=gap>.22
+        step(dt)
+        assert.equal(state.pose.combo,arc)
+        if(gap>.45)continue
+        const matrix=modelMatrix([...actors].find(a=>a.handsword))
+        let far=0
+        for(const p of points)far=Math.max(far,-q.copy(p).applyMatrix4(matrix).z)
+        assert.ok(far<gap,rate+' Hz, arc '+arc+', frame '+frame+' crossed the wall by '+(far-gap))
+      }
+    }
+    clear()
+  }
 })

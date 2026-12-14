@@ -200,7 +200,8 @@ export function hands(game,eye,dt){
   if(s.weapon==='sword'){
     const close=Math.max(0,Math.min(1,(.57-clearance(game))/.31))
     const target=close*close*(3-2*close)
-    fold+=(target-fold)*(1-Math.exp(-dt*(target>fold?43:14)))
+    // Respond inside one sprint step. Ease back out more slowly.
+    fold+=(target-fold)*(1-Math.exp(-dt*(target>fold?110:14)))
     if(Math.abs(target-fold)<.0001)fold=target
   }else if(lastId!=='sword')fold=0
   const cameraSlope=Math.tan((eye.camera||1.2)/2)
