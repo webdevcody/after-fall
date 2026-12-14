@@ -3,7 +3,8 @@ import { stored } from 'lib/motion/stored'
 import { model as worker } from './walker.js'
 import { model as mutation } from './mutant.js'
 import { infectedPose } from '../infected-pose.js'
-import { detach, clearParts, updateParts, styleOf } from './injury.js'
+import { detach, clearParts, updateParts, appearance, modelHeight } from './injury.js'
+import { flashImpact, showPulse, updateTraces, resetTraces } from './traces.js'
 
 // One pair of stored rigs is shared by all the local render proxies. The
 // server owns health, timing and movement. Nothing here writes its snapshots.
@@ -16,17 +17,17 @@ let frame = 0
 
 function create(e) {
   const rig = e.mutant ? mutant : walker
-  const height = (e.mutant ? 1.811 : 1.8) * e.scale
+  const height = modelHeight(e) * e.scale
   // A late join sees missing limbs but never replays their debris.
   const lost = e.severed || 0
   const body = {
     at: [1, e.x, e.y, e.z], rotation: [0, e.yaw + Math.PI, 0],
     size: [.72 * e.scale, height, .65 * e.scale],
-    'motion/body': { rig: rig.id }, injury: { lost, piece: 0, style: styleOf(e) }, passable: true
+    'motion/body': { rig: rig.id }, injury: appearance(e, lost), passable: true
   }
   const thing = e.mutant ? spawn({ ...body, mutant: true }) : spawn({ ...body, walker: true })
   const slot = {
-    thing, rig, lost, mutant: e.mutant, generation: e.generation,
+    thing, rig, lost, mutant: e.mutant, role: e.role, hits: e.hitCount || 0, generation: e.generation,
     clip: '', active: null, action: '', started: -1, age: 0, seen: frame
   }
   actors.set(e.id, slot)
@@ -79,7 +80,8 @@ function animate(slot, e, pose, time, dt, frozen) {
   const crawling = pose.clip === 'crawl' || pose.clip === 'crawl2'
   const held = action === 'grab'
   if (step || held || crawling) {
-    const seconds = held ? 1.15 : crawling ? (e.mutant ? 1.08 : 1.43) :
+    const seconds = pose.clip === 'jog' ? .7 : pose.clip === 'sprint' ? .4 :
+      held ? 1.15 : crawling ? (e.mutant ? 1.08 : 1.43) :
       action === 'walk' ? (e.mutant ? .91 : 1.23) : (e.variant ? 5.8 : 5.1)
     setMotion(slot, pose.clip, pose.rate / seconds, held ? .035 : .135, true, false)
     return
@@ -90,7 +92,8 @@ function animate(slot, e, pose, time, dt, frozen) {
   // Stop a one-shot before its wrap even if the next packet is overdue.
   // Do not restart an old reaction when first observing a running match.
   if (event) slot.skip = first && age > .32 * duration
-  if (frozen || age >= duration - .036 || slot.skip) {
+  if (frozen) slot.skip = true
+  if (age >= duration - .036 || slot.skip) {
     const neutral = e.crawling ? 'crawl' + slot.pose.proneTake : 'idle' + e.variant
     setMotion(slot, neutral, e.crawling ? .23 : .19, .09, true, false)
     return
@@ -102,6 +105,7 @@ function clear() {
   for (const slot of actors.values()) destroy(slot.thing)
   actors.clear()
   clearParts()
+  resetTraces()
 }
 
 export function infected(game, layout, dt) {
@@ -109,13 +113,18 @@ export function infected(game, layout, dt) {
     clear()
     current = game
   }
-  if (!game || game.state.mode === 'menu') return
+  if (!game) return
+  if (game.state.mode === 'menu') {
+    clear()
+    return
+  }
   const { mode, time, teamSize, teamActive } = game.state
   const frozen = mode === 'paused' && !(teamSize > 1) || mode === 'dead' && !teamActive
   frame++
+  let pulse = false
   for (const e of game.enemies) {
     let slot = actors.get(e.id)
-    if (slot && (slot.mutant !== e.mutant || slot.generation !== e.generation)) {
+    if (slot && (slot.mutant !== e.mutant || slot.role !== e.role || slot.generation !== e.generation)) {
       destroy(slot.thing)
       slot = null
     }
@@ -123,6 +132,10 @@ export function infected(game, layout, dt) {
     slot.seen = frame
     // Ignore a delayed movement snapshot after an authoritative death.
     if (slot.deathAt != null && e.action !== 'fall') continue
+    if (e.hitCount > slot.hits) {
+      slot.hits = e.hitCount
+      if (!frozen && time - e.hitAt < .2) flashImpact(e, layout)
+    }
     const lost = e.severed || 0
     const changed = lost & ~slot.lost
     if (changed) {
@@ -144,8 +157,22 @@ export function infected(game, layout, dt) {
     thing.rotation.x = -r.pitch * radians
     thing.rotation.z = -r.roll * radians
     animate(slot, e, pose, time, dt, frozen)
+    if (e.role === 'runner') {
+      const t = time - e.rushAt
+      thing.injury.charge = e.hp > 0 && t >= 0 && t < 1.47 ? (t < .4 ? 1 : .43) : 0
+    } else if (e.role === 'boss') {
+      const active = e.action === 'lunge' && e.style === 'shock'
+      const t = Math.max(0, time - e.actionAt)
+      thing.injury.charge = e.hp <= 0 ? 0 : active ? .52 + Math.exp(-8 * (t - .8) ** 2) * 2.4 :
+        .41 + .12 * Math.sin(time * 2)
+      if (active && t < 1.25) {
+        showPulse(e, t)
+        pulse = true
+      }
+    }
   }
   if (!frozen) updateParts(layout, dt)
+  updateTraces(frozen ? 0 : dt, pulse)
   for (const [id, slot] of actors) {
     if (slot.seen === frame) continue
     destroy(slot.thing)

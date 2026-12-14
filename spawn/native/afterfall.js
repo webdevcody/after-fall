@@ -1,5 +1,5 @@
 import { layout } from './assets.js'
-import { colors, readSeat, readEnemy, sample, seatStride, enemyStride } from './wire.js'
+import { colors, stockTypes, readSeat, readEnemy, sample, seatStride, enemyStride } from './wire.js'
 import { hud } from '../ui.js'
 import { mix } from './audio.js'
 import { town } from './town.js'
@@ -79,7 +79,11 @@ function receive(shared, seat, panel, dt) {
     approach(e, previous.get(e.id), dt)
     game.enemies.push(e)
   }
-  for (let i = 0; i < game.supplies.length; i++) game.supplies[i].readyAt = shared.stock[i]
+  for (let i = 0; i < game.supplies.length; i++) {
+    const p = game.supplies[i]
+    p.readyAt = shared.stock[i]
+    p.type = stockTypes[shared.stockType[i]] || layout.pickups[i].type
+  }
   Object.assign(game.feet, { x: s.x, y: s.y, z: s.z })
   Object.assign(c.position, { x: s.x, y: s.cameraY, z: s.z })
   // Turn locally between packets. The authority alone resolves movement,
@@ -94,7 +98,7 @@ function receive(shared, seat, panel, dt) {
 
 function present(player, dt) {
   const panel = player.arena, s = game.state
-  const signal = hud(s, panel)
+  const signal = hud(s, panel, game.enemies)
   if (signal.invite && (s.mode === 'menu' || s.mode === 'paused')) open('spawn:invite')
   if (signal.settings && s.mode === 'menu') open('spawn:settings/sound')
   sample(panel, signal)
@@ -108,6 +112,7 @@ function present(player, dt) {
   panel.health = s.health
   panel.ammo = s.ammo
   panel.heldItem = s.weapon
+  panel.selectedSlot = s.selectedSlot
   panel.aiming = s.aiming
   panel.grabbed = s.grabbed
   panel.reloading = s.reloading

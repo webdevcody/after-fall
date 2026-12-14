@@ -17,14 +17,14 @@ const zones = [
 const { cos, sin, max, min, sqrt, hypot } = Math
 const mix = (a, b, t) => a + (b - a) * t
 
-export function contact(e, p, yaw, pitch, time, melee) {
+export function contact(e, p, yaw, pitch, time, melee, reach = 1.93) {
   const ux = -sin(yaw) * cos(pitch), uy = sin(pitch), uz = -cos(yaw) * cos(pitch)
   const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z
   const aim = dy - (e.crawling ? .32 : 1.17) * e.scale
   const projection = -(ux * dx + uy * aim + uz * dz)
   if (melee) {
     const range = hypot(dx, dz)
-    if (range > 1.93 || projection < .5 * hypot(dx, aim, dz)) return null
+    if (range > reach || projection < .5 * hypot(dx, aim, dz)) return null
     return { distance: range, point: { x: e.x, z: e.z,
       y: e.y + (e.crawling ? .34 * e.scale : max(.48, min(1.49 * e.scale, dy + uy * range))) }, part: 0 }
   }

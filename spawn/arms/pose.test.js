@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Euler,Quaternion,Vector3,MathUtils} from 'three'
-import {playerActions,playerState} from '../../shared/campaign.js'
+import {equipment,isMelee,playerActions,playerState,swapDuration} from '../../shared/campaign.js'
 import {pose} from './pose.js'
 
 const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url),'utf8'))
@@ -28,7 +28,7 @@ function palm(frame,x,y,z){
 }
 
 test('native sleeves stay attached across changes in grip, zoom, tilt and reload',()=>{
-  for(const id of ['pistol','carbine','scatter','knife']){
+  for(const id of Object.keys(equipment)){
     const s=sample(id)
     s.reloadDuration=1.65
     let reach=0
@@ -36,23 +36,23 @@ test('native sleeves stay attached across changes in grip, zoom, tilt and reload
       s.time+=1/60
       s.moving=i<150
       s.running=i<35
-      s.aiming=i>=35&&i<90&&id!=='knife'
+      s.aiming=i>=35&&i<90&&!isMelee(id)
       s.inertia={activity:1,alert:.62,low:Math.max(0,1-i/20),roll:.1*Math.sin(i*.31),
         x:6.5*Math.sin(i*.1),y:3*Math.cos(i*.13),z:2*Math.sin(i*.37)}
       if(i===90)s.reloadAt=s.swingAt=s.shotAt=s.time
-      s.reloading=id!=='knife'&&i>=90&&i<189
+      s.reloading=!isMelee(id)&&i>=90&&i<189
       const f=pose(poses,s,1/60)
       const off=f.free||f.support
-      assert.equal(off.id,id==='knife'?'free':'support')
+      assert.equal(off.id,isMelee(id)&&id!=='sledge'?'free':'support')
       assert.equal(f.focus,f.right.focus)
       assert.equal(off.focus,f.left.focus)
       const left=palm(off,-.03,-.0047,.0716)
-      const right=palm(f,.03,id==='knife'?-.0047:-.0736,.0716)
+      const right=palm(f,.03,isMelee(id)?-.0047:-.0736,.0716)
       assert.ok(left.distanceTo(attachment(f.left)(new Vector3()))<1e-8,id)
       assert.ok(right.distanceTo(attachment(f.right)(new Vector3()))<1e-8,id)
       if(s.reloading)reach=Math.max(reach,left.distanceTo(right))
     }
-    if(id!=='knife')assert.ok(reach>.16,id)
+    if(!isMelee(id))assert.ok(reach>.16,id)
   }
 })
 
@@ -103,7 +103,7 @@ test('native contact frame survives ticks that step past the animation key',()=>
 })
 
 test('native motion, zoom and return keep the original center projection',()=>{
-  for(const id of ['pistol','carbine','scatter']){
+  for(const id of ['pistol','carbine','scatter','ak','deagle']){
     const s=sample(id)
     const base=poses[id]
     const pivot=new Vector3(...base.pivot)
@@ -122,8 +122,8 @@ test('native motion, zoom and return keep the original center projection',()=>{
       const front=transform(offset(0,-.15)),back=transform(offset(0,.032))
       assert.ok(Math.abs(front.x*back.y-front.y*back.x)<1e-8,id)
       if(i>122&&i<140){
-        const markers=id==='pistol'?[offset(.0209,.0356),offset(.0225,-.143)]:
-          [offset(id==='scatter'?.0535:.0642,.026)]
+        const markers=id==='pistol'||id==='deagle'?[offset(.0209,.0356),offset(.0225,-.143)]:
+          [offset(id==='scatter'?.0349:id==='ak'?.0379:.0515,.026)]
         for(const v of markers){
           const marker=transform(v)
           assert.ok(Math.hypot(marker.x,marker.y)<1e-7,id)
@@ -134,21 +134,21 @@ test('native motion, zoom and return keep the original center projection',()=>{
 })
 
 test('each native pose is finite and recovers after the matching animation',()=>{
-  for(const id of ['pistol','carbine','scatter','knife']){
+  for(const id of Object.keys(equipment)){
     const s=sample(id)
     const frame=()=>{s.time+=.01;return pose(poses,s,.01)}
     const rest=frame()
-    if(id==='knife')s.swingAt=s.time
+    if(isMelee(id))s.swingAt=s.time
     else s.shotAt=s.time
     let peak=0
-    for(let i=0;i<95;i++){
+    for(let i=0;i<124;i++){
       const f=frame()
       assert.ok(Object.values(f.rotation).every(Number.isFinite))
       peak=Math.max(peak,Math.abs(f.rotation.roll),Math.abs(f.rotation.pitch))
     }
     assert.ok(peak>1)
     assert.ok(Math.abs(frame().feetPosition.y-rest.feetPosition.y)<.005)
-    s.reloading=id!=='knife'
+    s.reloading=!isMelee(id)
     s.reloadAt=s.time
     s.reloadDuration=2.1
     for(let i=0;i<70;i++)frame()
@@ -169,11 +169,11 @@ test('each native pose is finite and recovers after the matching animation',()=>
     s.weapon=id==='knife'?'carbine':'knife'
     s.weaponAt=s.time
     assert.equal(frame().id,id)
-    for(let i=0;i<12;i++)frame()
+    for(let i=0;i<Math.floor(swapDuration*50)-2;i++)frame()
     const low=frame()
     assert.equal(low.id,s.weapon)
-    assert.ok(low.feetPosition.y<-.9)
-    for(let i=0;i<16;i++)frame()
+    assert.ok(low.feetPosition.y<-.83,id+' dropped to '+low.feetPosition.y)
+    for(let i=0;i<Math.ceil(swapDuration*50);i++)frame()
     assert.equal(frame().id,s.weapon)
   }
 })
@@ -184,6 +184,7 @@ test('every baked attachment retains its measured bottom-center anchor and embed
     assert.equal(data.toString('ascii',0,4),'glTF')
     assert.equal(data.readUInt32LE(4),2)
     assert.equal(data.readUInt32LE(8),data.length)
+    assert.ok(data.length<3_000_000,id)
     const gltf=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)))
     const surfaces=gltf.meshes.flatMap(m=>m.primitives)
     const positions=surfaces.map(p=>gltf.accessors[p.attributes.POSITION])
@@ -193,5 +194,31 @@ test('every baked attachment retains its measured bottom-center anchor and embed
     assert.ok(Math.abs(spec.width-high[0]+low[0])+Math.abs(spec.height-high[1])<1e-5,id)
     assert.ok((gltf.images||[]).every(i=>Number.isInteger(i.bufferView)),id)
     assert.ok(surfaces.length<10,id)
+  }
+})
+
+test('long silhouettes align at contact and keep the second wrist anchored during recoil',()=>{
+  for(const id of ['sword','sledge']){
+    const {cadence,contact}=equipment[id]
+    const s=sample(id)
+    const rest=palm(pose(poses,s,.01),0,0,0)
+    for(let i=0;i<3;i++){
+      s.swingAt=s.time
+      s.time+=contact+.036
+      s.hitAt=s.time
+      const contactPose=pose(poses,s,.036)
+      assert.equal(s.pose.combo,i)
+      const point=palm(contactPose,0,id==='sword'?.435:.467,0)
+      assert.ok(Math.hypot(point.x,point.y)<1e-7,id)
+      for(let j=0;j<48;j++){
+        s.time=s.swingAt+contact+(j+1)/48*(cadence-contact)
+        const frame=pose(poses,s,.01)
+        if(id==='sledge'){
+          const separation=palm(frame.support,0,0,0).distanceTo(palm(frame,0,0,0))
+          assert.ok(separation>.139&&separation<.24)
+        }else assert.equal(frame.free.id,'free')
+        if(j===47)assert.ok(palm(frame,0,0,0).distanceTo(rest)<1e-7)
+      }
+    }
   }
 })

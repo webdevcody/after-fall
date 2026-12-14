@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { createMatch } from '../run.js'
 import { enemyStride, readEnemy, writeEnemy } from '../native/wire.js'
+import { mesh as traces } from '../native/traces.js'
 
 // Run the real adapter. Stub just the native entity and motion interfaces.
 async function adapter() {
@@ -261,9 +262,12 @@ test('two clients and a late join share one authoritative death over serialized 
     assert.equal(t.injury.style, late.injury.style)
   }
   assert.equal(late.starts, 1)
-  for (const c of clients) {
-    assert.equal(c.visible.size, 0)
+  for (const [index,c] of clients.entries()) {
+    assert.equal([...c.visible].filter(t => t.injury).length, 0)
+    // Only those present at impact see its short-lived pavement mark.
+    assert.equal([...c.visible].filter(t => t.traces?.kind === 1).length, index < 2 ? 1 : 0)
     c.clear()
+    assert.equal(c.visible.size, 0)
   }
 })
 
@@ -287,4 +291,85 @@ test('a pooled replacement inherits neither the wound nor the previous animation
   assert.equal(next.motion, 'walk')
   assert.equal(next.injury.lost, 0)
   clear()
+})
+
+test('native impact feedback deduplicates snapshots, caps entities and expires independently', async () => {
+  const { game, visible, step, clear } = await adapter()
+  const e = { ...actor(1), hitCount: 12, hitAt: 0, hp: 20, hitX: 2, hitY: 1.4, hitZ: -5 }
+  game.enemies = [e]
+  step()
+  assert.equal(visible.size, 1)
+  const hit = () => {
+    e.hitAt = game.state.time
+    e.hitCount++
+    step()
+  }
+  hit()
+  step(3)
+  assert.equal(visible.size, 3)
+  for (let i = 0; i < 30; i++) hit()
+  assert.equal([...visible].filter(t=>t.traces?.kind === 0).length, 8)
+  assert.equal([...visible].filter(t=>t.traces?.kind === 1).length, 16)
+  for (const t of visible) assert.ok(Object.values(t.at).every(Number.isFinite))
+  step(20)
+  assert.equal(visible.size, 17)
+  step(360)
+  assert.equal(visible.size, 1)
+  clear()
+})
+
+test('native runners change stride on the warning clock and an interrupted boss loses its ring', async () => {
+  const { game, visible, step, clear } = await adapter()
+  const runner = { ...actor(1), hp: 48, role: 'runner', rushAt: 0 }
+  const boss = { ...actor(2), hp: 420, role: 'boss', style: 'shock', action: 'lunge', until: 2 }
+  game.enemies = [runner,boss]
+  step()
+  const [fast,heavy,ring] = visible
+  assert.equal(fast.injury.role, 1)
+  assert.equal(fast.motion, 'jog')
+  assert.equal(heavy.injury.role, 2)
+  assert.equal(heavy.motion, 'shock')
+  assert.equal(heavy.rate, .5)
+  assert.equal(ring.traces.kind, 2)
+  step(41)
+  assert.equal(fast.motion, 'sprint')
+  assert.ok(heavy.injury.charge > 1)
+  Object.assign(boss, { action: 'hit', actionAt: game.state.time, until: game.state.time + .31 })
+  step()
+  assert.ok(!visible.has(ring))
+  assert.ok(heavy.injury.charge < 1)
+  step(55)
+  assert.equal(fast.motion, 'jog')
+  clear()
+})
+
+test('all three cached native trace meshes are finite and respect their local boxes', () => {
+  for (const kind of [0,1,2]) {
+    let count=0
+    traces({ vertex(...p) {
+      assert.ok(p.every(x=>Number.isFinite(x) && Math.abs(x)<=.5))
+      count++
+    } }, 0, { traces: { kind } })
+    assert.equal(count % 3, 0)
+    assert.ok(count > 0 && count <= 600)
+  }
+})
+
+test('solo pause and menu transitions cannot replay a one-shot event', async () => {
+  const { game, visible, step } = await adapter()
+  const e = actor(1)
+  game.enemies = [e]
+  step()
+  const [body] = visible
+  Object.assign(e, { action: 'lunge', actionAt: game.state.time, until: game.state.time + 1.15 })
+  step()
+  assert.equal(body.motion, 'reach')
+  game.state.mode = 'paused'
+  step()
+  game.state.mode = 'playing'
+  step(2)
+  assert.equal(body.log.filter(m => m.name === 'reach').length, 1)
+  game.state.mode = 'menu'
+  step()
+  assert.equal(visible.size, 0)
 })

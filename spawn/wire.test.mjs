@@ -1,49 +1,104 @@
-import test from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buttons, sample, command, readSeat, writeSeat, seatStride, enemyStride, readEnemy, writeEnemy } from './native/wire.js'
+import { readFile } from 'node:fs/promises'
+import { equipment, pickupPrompt, playerState } from '../shared/campaign.js'
+import { starts, schema } from './native/arena.js'
+import {
+  buttons, command, sample, seatStride, enemyStride, stockTypes, readSeat, writeSeat, readEnemy, writeEnemy
+} from './native/wire.js'
 
-test('rapid input edges survive packet gaps and four-bit wrap without repeating a shove', () => {
-  const panel = {
-    ...Object.fromEntries(buttons.map(key => [key, {}])), alternate: { held: true },
-    pulse: 0, extra: 0, move: { right: 1, forward: -1 }, look: { turn: .6, tilt: -.2 }
-  }
-  const member = { seat: 2, pulse: 0, extra: 0, age: 0 }
-  for (let i=0; i<20; i++) {
-    sample(panel, { jump: true, collect: true, held: {} })
-    sample(panel, { held: {} })
-    const tap = command(panel, member)
-    assert.ok(tap.pressed.jump && tap.pressed.collect && tap.held.aim)
-    assert.equal(Object.values(tap.pressed).filter(Boolean).length, 2)
-    const again = command(panel, member)
-    assert.equal(Object.values(again.pressed).filter(Boolean).length, 0)
-  }
-  member.age = 1
-  const stale = command(panel, member)
-  assert.equal(stale.held.aim, false)
-  assert.deepEqual(stale.axes, { moveX: 0, moveZ: 0 })
+const level = JSON.parse(await readFile(new URL('arena/layout.json', import.meta.url)))
+const game = state => ({
+  state, feet: { x: 1.25, y: .1, z: -2 },
+  camera: { position: { y: 1.67 }, rotation: { x: -.08, y: .245, z: 0 }, basePitch: -.04, fov: 82 }
 })
 
-test('a full snapshot keeps every seat and the final actor intact', () => {
-  const seats = new Float32Array(4 * seatStride + 1).fill(-101)
-  const actors = new Float32Array(30 * enemyStride + 1).fill(-101)
-  for (let index=3; index>=0; index--) {
-    const state = { mode: 'playing', weapon: 'pistol', kills: index, score: 200, health: 100 - index }
-    const feet = { x: index, y: .4, z: 1 }
-    writeSeat(seats, index, index + 40, { state, feet, camera: { position: feet, rotation: feet, basePitch: 0, fov: 82 } })
+test('every equipment item, drop and base pickup has a bounded replicated value', () => {
+  assert.deepEqual(new Set(schema.heldItem), new Set(Object.keys(equipment)))
+  assert.deepEqual(new Set(stockTypes), new Set(['', 'ammo', 'health', ...Object.keys(equipment)]))
+  assert.equal(stockTypes.length, new Set(stockTypes).size)
+  assert.ok(level.pickups.length <= 15, 'stock[15] holds the first invalid snapshot channel')
+  for (const p of level.pickups) assert.ok(stockTypes.includes(p.type), p.type)
+})
+
+test('server snapshots preserve slots, partial magazines, notices and distinct selected/held items', () => {
+  const buffer = new Float32Array(4 * seatStride + 1).fill(-777)
+  const examples = [
+    [null, 'pistol', 'knife'], ['ak', 'carbine', 'sword'], ['deagle', 'scatter', 'sledge'],
+    ['pistol', 'deagle', 'knife']
+  ]
+  for (let index = 0; index < 4; index++) {
+    const slots = examples[index]
+    const s = Object.assign(playerState(), {
+      slots, selectedSlot: index === 0 ? 1 : 3, lastGunSlot: index === 0 ? 1 : 2,
+      weapon: index === 0 ? 'pistol' : slots[2], mode: 'playing', health: 77.5,
+      promptType: index === 0 ? 'ak' : 'carbine', pickupType: slots[2], pickupAt: 1.25
+    })
+    const id = 20 + index
+    for (const item of slots) if (item) {
+      const capacity = equipment[item].capacity
+      s.inventory[item] = { ammo: Math.floor(capacity / 2), reserve: capacity * 2, capacity }
+    }
+    writeSeat(buffer, index, id, game(s))
+    const row = readSeat(buffer, index, {})
+    assert.equal(row.id, id)
+    assert.equal(row.health, 77.5)
+    assert.equal(row.weapon, s.weapon)
+    assert.equal(row.lastGunSlot, s.lastGunSlot)
+    assert.equal(row.selectedSlot, s.selectedSlot)
+    assert.equal(row.pickupType, s.pickupType)
+    assert.equal(row.pickupAt, 1.25)
+    assert.deepEqual(row.slots, s.slots)
+    for (const item of slots) if (item) assert.deepEqual(row.inventory[item], s.inventory[item])
+    assert.equal(row.prompt, pickupPrompt(s, s.promptType))
+    assert.equal(buffer[(index + 1) * seatStride], -777)
+    assert.ok(!buffer.subarray(index * seatStride, (index + 1) * seatStride).includes(-777))
   }
-  for (let index=29; index>=0; index--) {
-    writeEnemy(actors, index, { id: 11 + index, targetId: index % 4 + 40, action: 'lunge', style: 'swipeR', hitCount: 23 })
+  assert.ok(buffer.every(Number.isFinite))
+  assert.ok(readSeat(buffer, 2, {}).prompt.includes('Replace Shotgun'))
+})
+
+test('all threat roles, shock timing, rush cues and hit metadata fit inside the fixed enemy stride', () => {
+  const data = new Float32Array(30 * enemyStride + 1).fill(-777)
+  for (let i = 0; i < 30; i++) {
+    const role = ['runner', 'boss', 'walker', 'mutant'][i % 4]
+    const e = {
+      id: i + 1, generation: 7, role, mutant: role === 'boss' || role === 'mutant',
+      action: 'lunge', style: role === 'boss' ? 'shock' : 'swipeR',
+      actionAt: 181, impact: 181.75, rushAt: role === 'runner' ? 180.25 : -100,
+      hitAt: 179.25, hitPart: -1, hitBy: 42, hitCount: 2, hitX: 1.125, hitY: 1.5, hitZ: -4
+    }
+    writeEnemy(data, i, e)
+    const row = readEnemy(data, i)
+    for (const [key, value] of Object.entries(e)) assert.equal(row[key], value, key)
+    assert.equal(data[(i + 1) * enemyStride], -777)
+    assert.ok(!data.subarray(i * enemyStride, (i + 1) * enemyStride).includes(-777))
   }
-  assert.equal(actors.at(-1), -101)
-  assert.equal(seats.at(-1), -101)
-  for (let index=0; index<30; index++) {
-    const enemy = readEnemy(actors, index)
-    assert.equal(enemy.id, 11 + index)
-    assert.equal(enemy.style, 'swipeR')
-    assert.equal(enemy.hitCount, 23)
-    const s = readSeat(seats, index % 4, {})
-    assert.equal(s.id, enemy.targetId)
-    assert.equal(s.health, 100 - (index % 4))
-    assert.equal(s.kills, index % 4)
+  assert.ok(data.every(Number.isFinite))
+})
+
+test('three slot bindings survive rapid press/release and counter rollover without replaying stale input', () => {
+  const panel = { pulse: 0, extra: 0, move: {}, look: {}, alternate: {} }
+  const owner = { seat: 0, pulse: 0, extra: 0, age: 0 }
+  for (const key of buttons) panel[key] = {}
+  const assignments = Object.values(starts).flat()
+  assert.ok(!assignments.includes('KeyQ') && !assignments.includes('Digit4'))
+  assert.ok(!buttons.includes('cycle'))
+  for (let index = 1; index <= 3; index++) {
+    const key = 'slot' + index
+    assert.ok(starts[key].includes('Digit' + index))
+    for (let repeat = 0; repeat < 20; repeat++) {
+      panel[key].pressed = true
+      sample(panel, { held: {} })
+      panel[key].pressed = false
+      sample(panel, { held: {} })
+      const first = command(panel, owner)
+      assert.deepEqual(buttons.filter(b => first.pressed[b]), [key])
+      assert.equal(command(panel, owner).pressed[key], false)
+    }
   }
+  sample(panel, { held: { fire: true }, slot2: true })
+  assert.ok(command(panel, owner).held.fire)
+  owner.age = .7
+  assert.equal(command(panel, owner).held.fire, false)
 })

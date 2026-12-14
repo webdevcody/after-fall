@@ -45,6 +45,13 @@ function grain(type) {
         h += weave+grid
         value += weave+grid
         rough = 232+22*n
+      } else if (type==='timber') {
+        const wave=sin(tau*(x/8+.74*a+.18*b+.14*sin(y*tau/128)))
+        const dark=Math.pow(.5+.5*wave,6)
+        const fibre=field[x]*.56+.44*n
+        value=151+63*fibre+37*a-60*dark
+        rough=132+65*c+18*n-38*dark
+        h=111+22*fibre-36*dark
       } else if (steel) {
         value += field[y]*34 - 16
         h += field[y]*34
@@ -94,10 +101,14 @@ export function inventoryMaterials() {
   const finish = ({map,surface}, metalness, roughness, bumpScale) => new T.MeshStandardMaterial({
     map, metalness, roughness, bumpMap:surface, bumpScale, roughnessMap:surface, vertexColors:true
   })
+  const frame=finish(metal,.52,.60,.022)
+  frame.name='Painted exterior'
   return {
+    trim:new T.MeshStandardMaterial({name:'Satin paint',vertexColors:true,metalness:.09,roughness:.61}),
+    timber:finish(grain('timber'),.04,.73,.022),
     fabric:finish(cloth,0,.99,.043),
     rubber:finish(hide,.04,.94,.03),
-    frame:finish(metal,.52,.60,.022),
+    frame,
     steel:finish(metal,.77,.38,.018),
     glow:new T.MeshBasicMaterial({vertexColors:true,toneMapped:false})
   }
@@ -454,23 +465,34 @@ export function stencil(parent,text,width,pos,rot,color='#debf82') {
   parent.add(plate)
 }
 
-// An original civil-defense sidearm with a painted shell and a luminous
-// status strip. All small details are cosmetic, the model is solid.
-export function sidearm(m) {
+// Contrasting field finishes on solid, nonfunctional camera props.
+export function sidearm(m,broad=false) {
   const part = new Part(m)
+  const skin=broad?0xb6b9b6:0x424747
+  const bevel=broad?0x8c9292:0x343736
   part.box('rubber',tint[1],[0,-.72,0],[3.39,11.95,5.31],.61,[-.12,0,0])
   part.box('frame',tint[2],[0,4.19,-6.4],[3.91,2.54,20.12],.53,undefined,.29)
   part.box('frame',0x373934,[0,4.15,-14.92],[3.45,2.56,4.16],.45,undefined,.22)
   part.box('rubber',tint[0],[0,5.16,-6.69],[4.21,.62,20.76],.22)
-  part.box('frame',0x5c605f,[0,6.89,-6.68],[4.39,3.29,21.8],.61,undefined,.48)
-  part.box('frame',tint[2],[0,8.41,-7.82],[3.42,.59,17.15],.22,undefined,.14)
+  part.box('frame',skin,[0,6.89,broad?-9.61:-6.68],[broad?5.06:4.39,broad?3.74:3.29,broad?28.16:21.8],
+    broad?.68:.32,undefined,.18)
+  if(broad){
+    part.box('steel',0xc6c8bd,[0,4.23,-10.78],[4.92,2.16,24.97],.56,undefined,.21)
+    part.box('steel',0xbcbab0,[0,8.18,-18.32],[3.72,1.45,10.74],.51,undefined,.23)
+    for(const side of [-1,1]){
+      part.box('frame',0x9e9e94,[side*2.3,6.66,-19.6],[.66,2.86,8.07],.31,[0,0,side*.16])
+      part.box('rubber',tint[1],[side*2.03,7.52,4.19],[1.02,.68,2.9],.23,[0,0,-side*.53])
+      part.box('steel',0x969b9b,[side*2.36,5.91,3.66],[.87,1.21,2.09],.29)
+    }
+  }
+  part.box('frame',bevel,[0,8.41,-7.82],[3.42,.59,17.15],.22,undefined,.14)
   part.box('frame',0x373b3d,[0,6.83,-16.41],[4.54,3.38,2.65],.37,undefined,.32)
   part.box('frame',tint[1],[0,5.99,-17.5],[4.21,3.96,1.16],.4,undefined,.16)
   for (const side of [-1,1]) {
-    const X = side*2.2
+    const X = side*(broad?2.54:2.2)
     const face = [0,side*PI*.5,0]
     part.box('rubber',tint[1],[X,6.79,-8.3],[.19,2.24,11.36],.085)
-    part.box('frame',0x565854,[X*1.033,6.78,-8.19],[.17,1.93,10.38],.077,undefined,.19)
+    part.box('frame',skin,[X*1.033,6.78,-8.19],[.17,1.93,10.38],.077,undefined,.19)
     for (let j=0; j<5; j++) {
       part.box('rubber',tint[0],[X*1.07,6.75,-12.4+.62*j],[.11,1.22,.32],.052,[-.31,0,0])
     }
@@ -482,9 +504,9 @@ export function sidearm(m) {
       part.disc('steel',ash,[X*1.059,4.36,z],.14,.077, [0,0,PI*.5],6)
     }
     part.box('frame',tint[1],[side*1.36,8.86,2.46],[1.15,1.14,2.15],.2,undefined,.12)
-    part.disc('glow',0xb9d4aa,[side*1.36,8.98,3.56],.146,.098)
+    part.disc('trim',0xe4e8de,[side*1.36,8.98,3.56],.146,.098)
     for (let i=0;i<2;i++) {
-      part.box('frame',ochre,[X*1.04,6.89,-15.36-i*.49],[.078,2.65,.27],0,[-.05,0,0])
+      part.box('frame',bevel,[X*1.04,6.89,-15.36-i*.49],[.078,2.65,.27],0,[-.05,0,0])
     }
     part.box('frame',tint[1],[X*.97,4.55,-.45],[.51,.91,3.63],.23,undefined,.23)
     part.box('frame',tint[3],[X*1.085,4.59,-.32],[.18,.53,2.48],.088,undefined,.2)
@@ -492,28 +514,31 @@ export function sidearm(m) {
   }
   part.box('frame',tint[0],[0,8.62,2.18],[3.63,.53,2.36],.16)
   part.box('frame',tint[0],[0,8.97,-15.23],[.74,1.02,1.89],.18)
-  part.box('glow',0xed9f47,[0,9.14,-14.3],[.34,.48,.085])
+  part.box('trim',0xf0e5ce,[0,9.14,-14.3],[.34,.48,.085])
   part.box('rubber',tint[0],[0,6.89,4.23],[3.63,2.67,.41],.2)
-  part.box('frame',tint[2],[0,6.89,4.48],[3.14,2.24,.36],.14,undefined,.1)
+  part.box('frame',bevel,[0,6.89,4.48],[3.14,2.24,.36],.14,undefined,.1)
   for (let i=0;i<3;i++) {
     part.box('rubber',tint[0],[0,6.25+i*.42,4.66],[1.82,.19,.14],.062)
   }
   part.box('frame',tint[1],[0,4.56,3.65],[3.54,.77,1.58],.34)
-  part.box('frame',tint[4],[0,8.75,-5.26],[2.55,.25,5.39],.11,undefined,.19)
+  part.box('frame',skin,[0,8.75,-5.26],[2.55,.25,5.39],.11,undefined,.19)
   part.box('frame',tint[1],[0,8.88,-5.26],[2.02,.16,4.68],.08)
   for (let i=0;i<4;i++) part.box('steel',ash,[0,8.99,-3.74-i*.83],[1.7,.095,.28],.045)
+  // Rubbed corners and shallow stamped marks catch streetlights.
+  for(const side of [-1,1]){
+    part.box('steel',bevel,[side*1.85,6.94,4.59],[.28,2.38,.27],.083)
+    part.box('frame',skin,[side*1.85,7.68,4.75],[.29,.65,.062],.023)
+    part.disc('frame',0x151817,[side*1.82,6.56,4.75],.119,.084,undefined,8)
+    for(let i=0;i<4;i++){
+      part.box('steel',0x8c8778,[side*1.11,8.37,1.84-i*1.03],[.23,.24,.6],.04,[0,0,side*.26])
+    }
+  }
+  part.box('frame',bevel,[0,4.88,4.18],[2.8,.47,.13],.06)
+  part.box('rubber',tint[0],[0,-7.54,1.04],[3.88,1.26,5.64],.3)
+  part.box('frame',bevel,[0,-6.89,.89],[3.42,.44,5.15],.16,undefined,.1)
   const gun=part.build()
-  stencil(gun,'CD // 08',5.5,[-2.38,6.95,-6.39],[0,-PI*.5,0])
-  const cell = new Part(m)
-  cell.box('frame',0x4c4d43,[0,-3.73,.64],[2.82,8.53,4.29],.54,[-.08,0,0],.2)
-  cell.box('rubber',tint[0],[0,-7.54,1.04],[3.88,1.26,5.64],.3)
-  cell.box('frame',ochre,[0,-6.89,.89],[3.42,.44,5.15],.16,undefined,.1)
-  const power = cell.build()
-  gun.add(power)
-  const warning = new T.Mesh(new T.BoxGeometry(1.49,.17,.1),new T.MeshBasicMaterial({color:0xe8b557}))
-  warning.position.set(0,7.57,4.69)
-  gun.add(warning)
-  return {gun,power,warning}
+  stencil(gun,broad?'23674':'17954',4.39,[broad?-2.74:-2.38,6.95,-6.39],[0,-PI*.5,0],broad?'#282b2b':'#c2c3b3')
+  return gun
 }
 
 // Contoured blade with a separate brushed bevel and exposed silver edge.
@@ -578,10 +603,22 @@ export function blade(m) {
   for (let j=0;j<6;j++) body.box('rubber',tint[1],[1.41,9.46+j*.56,.41],[.61,.22,.081],0,[0,0,-.31])
   body.box('frame',tint[2],[.11,14.27,.41],[.45,7.62,.089],.035)
   body.box('frame',0x868875,[.44,14.27,.41],[.19,7.62,.076],.024)
+  // Worn warm guard, cool brushed steel and etched repair marks.
+  for(const sign of [-1,1]){
+    body.box('frame',0xb98b47,[sign*2.53,6.59-sign*.42,1.66],[1.58,.49,.18],.069,[0,0,-.17])
+    body.disc('steel',0x9ea49c,[sign*2.94,6.59-sign*.5,1.79],.15,.12,undefined,8)
+  }
+  for(let i=0;i<11;i++)body.box('frame',i%5?0x383e3d:0xaf813d,
+    [.82,12.42+i*.457,.406],[i%5?.35:.62,.046,.054],0)
   const knife = body.build()
   stencil(knife,'C.D.',2.41,[.46,8.14,.44],[0,0,0])
-  // Share the contour with the actual blade so the effect stays on its
-  // edge through either swing direction.
+  const smear=stainFilm(film,-2.18,4.4,6.9,21.6)
+  knife.add(smear)
+  return {knife,smear}
+}
+
+// Map a wet spatter to the front contour without projecting through the grip.
+export function stainFilm(film,left,width,bottom,length) {
   const marks=document.createElement('canvas')
   marks.width=128
   marks.height=512
@@ -598,7 +635,7 @@ export function blade(m) {
   const stain=new T.CanvasTexture(marks)
   stain.colorSpace=T.SRGBColorSpace
   const stainUV=[]
-  for(let i=0;i<film.length;i+=3) stainUV.push((film[i]+2.18)/4.4,(film[i+1]-6.9)/21.6)
+  for(let i=0;i<film.length;i+=3) stainUV.push((film[i]-left)/width,(film[i+1]-bottom)/length)
   const surface=new T.BufferGeometry()
   surface.setAttribute('position',new T.Float32BufferAttribute(film,3))
   surface.setAttribute('uv',new T.Float32BufferAttribute(stainUV,2))
@@ -607,6 +644,6 @@ export function blade(m) {
     map:stain,transparent:true,depthWrite:false,roughness:.43,polygonOffset:true,
     polygonOffsetFactor:-1,polygonOffsetUnits:-1
   }))
-  knife.add(smear)
-  return {knife,smear}
+  smear.visible=false
+  return smear
 }

@@ -2,7 +2,9 @@ import * as T from 'three'
 import { inventoryMaterials, glove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
 import { arenaModel } from '../shared/models/arena-models.js'
 import { handMotion } from '../shared/hand-motion.js'
-import { knifePose } from '../shared/knife-motion.js'
+import { heavyModel } from '../shared/models/rescue-kit.js'
+import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
+import { meleePose } from '../shared/knife-motion.js'
 
 const { sin, cos, exp, PI } = Math
 const { clamp, lerp, damp, smoothstep } = T.MathUtils
@@ -263,11 +265,13 @@ export function createViewmodel(ctx) {
   eye.add(hands)
   const m = inventoryMaterials()
   const rig = new T.Group()
-  const {gun,power,warning} = sidearm(m)
+  const gun=sidearm(m),deagle=sidearm(m,true)
+  deagle.name='First-person deagle'
   gun.name='First-person sidearm'
-  const extras={scatter:arenaModel('scatter',m),carbine:arenaModel('carbine',m)}
+  const extras={scatter:arenaModel('scatter',m),carbine:arenaModel('carbine',m),ak:arenaModel('ak',m)}
   const {knife,smear} = blade(m)
   knife.name='First-person knife'
+  const handTools={knife:{model:knife,smear},sword:heavyModel('sword',m),sledge:heavyModel('sledge',m)}
   const right = glove(m), support = glove(m,true), free = glove(m,true,true)
   const palmR=glove(m,false,true,true),palmL=palmR.clone()
   palmL.scale.x=-1
@@ -287,7 +291,9 @@ export function createViewmodel(ctx) {
   const flash=burstSprite(),halo=burstSprite(true)
   const smoke=wake(scene,seededRandom(718))
   const motion=handMotion(ctx)
-  rig.add(gun,knife,right,support,flash,halo,extras.scatter.model,extras.carbine.model)
+  const items={pistol:gun,deagle}
+  for(const [id,item] of Object.entries({...handTools,...extras}))items[id]=item.model
+  rig.add(right,support,flash,halo,...Object.values(items))
   hands.add(rig,forearmR,forearmL,free,palmL,palmR)
   const bindLight = ctx.level?.lightActor ?? ctx.scene.userData.lightActor
   bindLight?.(hands)
@@ -296,7 +302,7 @@ export function createViewmodel(ctx) {
   let equip=state.weapon, holster=1, phase=0, sprint=0, moving=0, aim=0, duck=0
   let kick=1, shotSign=1, stumble=1, landing=1, reload=1, reloadTime=1.65
   let swing=1, swingTime=.62, combo=0, lastSlash=-10, actualTime=0, landed=false
-  let blood=0, contact=false
+  let contact=false
   let guard=0, shove=1
   let pickup=1
 
@@ -304,18 +310,19 @@ export function createViewmodel(ctx) {
     motion.event(name,data)
     switch(name) {
       case 'hit':
-        if(state.weapon==='knife') {
-          blood=1
+        if(isMelee(state.weapon)&&swing<1&&!landed) {
+          handTools[state.weapon].blood=1
           contact=landed=true
         }
         break
-      case 'shot':
+      case 'shot': {
         equip=data.weapon||state.weapon
         holster=1
         kick=-1
         shotSign=(random()-.5)*2
         flash.material.rotation=random()*6.28
         break
+      }
       case 'pickup': pickup=0;break
       case 'empty':
         kick=.14
@@ -344,11 +351,11 @@ export function createViewmodel(ctx) {
         reload=swing=1
         break
       case 'swing':
-        equip='knife'
+        equip=data.weapon||state.weapon
         holster=1
         swing=-1
-        swingTime=data.duration||.62
-        combo=actualTime-lastSlash<1.19?(combo+1)%3:0
+        swingTime=data.duration||equipment[equip].cadence
+        combo=actualTime-lastSlash<swingTime+.57?(combo+1)%3:0
         landed=contact=false
         lastSlash=actualTime
         break
@@ -356,7 +363,8 @@ export function createViewmodel(ctx) {
       case 'land': landing=0; break
       case 'start':
         equip=state.weapon
-        guard=blood=0
+        guard=0
+        for(const item of Object.values(handTools))item.blood=0
         reload=swing=kick=shove=1
         contact=false
         holster=.5
@@ -380,18 +388,23 @@ export function createViewmodel(ctx) {
     stumble+=dt
     // Show the contact frame even when a long frame straddles it.
     if (contact) {
-      swing=.19/swingTime
+      swing=equipment[equip].contact/swingTime
       contact=false
     } else swing=swing<0 ? 0 : Math.min(1,swing+dt/swingTime)
     reload=reload<0 ? 0 : Math.min(1,reload+dt/reloadTime)
-    holster=Math.min(1,holster+dt/.28)
+    holster=Math.min(1,holster+dt/swapDuration)
     if(holster>=.44) equip=state.weapon
-    const melee=equip==='knife',wide=equip==='scatter',quick=equip==='carbine'
+    const melee=isMelee(equip),wide=equip==='scatter',quick=equip==='carbine',wood=equip==='ak'
+    const broad=equip==='deagle'
+    const heavy=equip==='sledge',long=equip==='sword'
     const extra=extras[equip]
     const t=actualTime
-    blood=Math.max(0,blood-dt*.053)
-    smear.visible=blood>0
-    smear.material.opacity=smoothstep(blood,0,.91)
+    for(const id in handTools){
+      const item=handTools[id]
+      item.blood=Math.max(0,(item.blood||0)-dt*.053)
+      item.smear.visible=item.blood>0
+      item.smear.material.opacity=smoothstep(item.blood,0,.91)
+    }
     const exposure=state.grabbed?1:.12+.55*(state.waveProgress||0)+.25*(1-(state.health??100)/100)
     needle.rotation.y=damp(needle.rotation.y,2.08-4.08*exposure+.032*sin(t*37),7,dt)
     const tighten=state.aiming && !melee && !guard && reload===1 && !state.running
@@ -415,48 +428,44 @@ export function createViewmodel(ctx) {
     const carry=low*(1+portrait*.73)
     const drop=Math.max(sin(holster*Math.PI)**2,smoothstep(guard,0,.45))
     // Clear the full silhouette before exchanging models, even in portrait.
-    const lower=drop*(49+54*portrait)
+    const lower=drop*((long?94:heavy?81:59)+54*portrait)
     const hit=sin(stumble*17)*exp(-stumble*9)
     const dip=sin(landing*25)*exp(-landing*10)
     const air=state.grounded ? 0:1
-    const impulse=kick*(wide?.64:quick?2.12:1)
-    const recoil=impulse<.23 ? sin(impulse*22)*exp(-impulse*14)*2.27*(1-smoothstep(impulse,.11,.23))*(wide?1.25:quick?.41:1) : 0
-    const flareZ=extra?.flareZ??-20.5
+    const impulse=kick*(wide?.64:broad?.78:wood?1.66:quick?2.12:1)
+    const recoil=impulse<.23 ? sin(impulse*22)*exp(-impulse*14)*2.27*(1-smoothstep(impulse,.11,.23))*(wide?1.25:broad?1.32:wood?.63:quick?.41:1) : 0
+    const flareZ=extra?.flareZ??(broad?-24.6:-20.5)
     const flare=1-smoothstep(kick,.016,quick?.054:.079)
-    const flashStrength=melee||palms?0:flare*(wide?1.38:quick?.74:1)*(state.reducedMotion?.43:1)
+    const flashStrength=melee||palms?0:flare*(wide?1.38:broad?1.23:quick?.74:1)*(state.reducedMotion?.43:1)
     flash.visible=halo.visible=flashStrength>0
     if(flashStrength){
       flash.position.set(0,shellY,flareZ)
       halo.position.copy(flash.position)
       flash.material.opacity=Math.min(1,flashStrength*1.21)
       halo.material.opacity=.44*flashStrength
-      const size=(wide?44:quick?27:22)+kick*152
+      const size=(wide?44:broad?34:wood?32:quick?27:22)+kick*152
       flash.scale.setScalar(size)
       halo.scale.setScalar(size*2.84)
     }
     lighting.update(dt,flashStrength,flareZ)
-    m.glow.color.setScalar(.42+.32*aim+.13*flashStrength)
+    m.glow.color.setScalar(.55+.23*aim+.13*flashStrength)
 
-    gun.visible=equip==='pistol'&&!palms
-    extras.scatter.model.visible=wide&&!palms
-    extras.carbine.model.visible=quick&&!palms
-    knife.visible=free.visible=melee&&!palms
-    support.visible=!melee&&!palms
+    for(const id in items)items[id].visible=id===equip&&!palms
+    free.visible=melee&&!heavy&&!palms
+    support.visible=(!melee||heavy)&&!palms
     right.visible=!palms
     palmL.visible=palmR.visible=palms
     if (!melee) {
       state.swingSway=state.swingDrive=state.swingImpact=0
       right.rotation.y=0
-      warning.material.color.setHex(!state.ammo ? 0xef3e23 : state.ammo<=3 ? 0xed8d32 : 0x99cd9a)
       const u=reload
       const tilt=smoothstep(u,0,.235)-smoothstep(u,.79,1)
       const loose=smoothstep(u,.11,.36)-smoothstep(u,.48,.619)
       const tuck=sin(Math.PI*smoothstep(u,.13,.676))
       const reach=loose*sin(9.4*u-.75)
-      const seat=Math.exp(-((u-.632)**2)*1250)
+      const seat=Math.exp(-((u-(wood?.589:.632))**2)*1250)
       const flick=sin((u-.76)*29)*sin(Math.PI*smoothstep(u,.76,.97))
       const offset=extra?extra.markerHeight-shellY:markerOffset
-      if(extra)extra.screen.material.color.setScalar(.27+.32*flare+.19*tilt+.14*aim)
       const baseX=(extra?12.18:9.38)-inertia.alert*2.7
       const baseY=extra?-12.44:-9.48
       rig.position.set(
@@ -474,33 +483,27 @@ export function createViewmodel(ctx) {
       rig.rotation.set(
         rig.rotation.x+recoil*(extra?.17:.24)-drop*.58+seat*.072-flick*(extra?.083:.19),
         rig.rotation.y+tilt*(extra?.41:.66)+recoil*.068*shotSign-tuck*.098,
-        rig.rotation.z+tilt*(wide?.59:quick?-.53:.76)+flick*.12+.11*drop-tuck*.14,'YXZ')
+        rig.rotation.z+tilt*(wide?.59:wood?-.49:quick?-.53:broad?.61:.76)+flick*.12+.11*drop-tuck*.14,'YXZ')
       // Three animation beats share timing with the audio.
       const release=smoothstep(u,.05,.17)-smoothstep(u,.68,.83)
       if(extra){
-        const sweep=smoothstep(u,.16,.39)-smoothstep(u,.44,.62)
-        const swell=sin(PI*smoothstep(u,.54,.85))
-        const pulse=kick<.46?sin(PI*smoothstep(kick,0,wide?.46:.112)):0
-        const slots=state.capacity||0
-        const charge=Math.min(slots,state.ammo+(state.reserve||0))
-        extra.display(u<1?Math.round(lerp(state.ammo,charge,smoothstep(u,.61,.93))):state.ammo)
-        extra.power.position.set(0,wide?1.1*sweep+.44*pulse:0,
-          wide?sweep*3.11+3.26*pulse:-sweep*4.11-1.32*pulse)
-        extra.power.rotation.z=(wide?.19:-.12)*swell
-        // Trace the glowing tiles with the supporting hand. The broad
-        // amber plates draw inward, the cyan ones sweep away and return.
-        support.position.set(-2.92-4.24*release-1.56*sweep,
-          -.88+5.85*release+1.94*swell+1.84*sweep,
-          -19.51+(wide?8.72:-9.82)*sweep+(wide?2.7:-.37)*pulse)
+        // Separate overlapping silhouettes and let the elbow lead the
+        // return. The solid prop never exposes an interior or moving parts.
+        const sweep=wood?smoothstep(u,.1,.236)-smoothstep(u,.52,.602):
+          smoothstep(u,.16,.39)-smoothstep(u,.44,.62)
+        const pulse=sin(PI*smoothstep(kick,0,wide?.46:.112))
+        const lift=sin(PI*smoothstep(u,.54,.85))
+        support.position.set(-2.92-(wood?5.86:4.24)*release-1.56*sweep,
+          .81+3.23*release+1.94*lift-16.84*sweep,
+          -26.71+(wide?10.72:wood?12.23:11.82)*sweep+(wide?2.7:-.37)*pulse)
         support.rotation.set(-.12+.43*sweep,-.16-.18*release,.09+.58*release,'ZXY')
       }else{
-        power.position.set(-reach*3,-loose*26,loose*3.1)
-        power.rotation.set(.12*loose,.48*reach,.06*loose)
-        support.position.set(-1.55+release*.84,-1.13-release*7.9,-1.19+release*1.37).add(power.position)
+        support.position.set(-1.55+release*.84-reach*3,-1.13-release*7.9-loose*26,
+          -1.19+release*1.37+loose*3.1)
         support.rotation.set(.04+release*.19,-.07+reach*.51,-.07+release*.11,'XYZ')
       }
     } else {
-      const pose=knifePose(swing*.62,combo,landed,actionPose)
+      const pose=meleePose(equip,swing*equipment[equip].cadence,combo,landed,actionPose)
       const {right:r,left:l,drive,impact}=pose
       const settle=1-pose.travel
       state.swingSway=pose.sway
@@ -510,13 +513,17 @@ export function createViewmodel(ctx) {
       // but gait and inertia no longer drag the held object off the cue.
       rig.position.set(
         r[0]+(dx-3*sprint+3*low)*settle,
-        r[1]-lower-(42*carry+collect*4.62)+(dy-2*sprint-3*dip-hit*5)*settle,
+        r[1]-lower-((long?73:heavy?65:42)*carry+collect*4.62)+(dy-2*sprint-3*dip-hit*5)*settle,
         r[2]+(4*sprint+inertia.z)*settle)
       rig.rotation.set(
-        r[3]-(.1*sprint+.1*air)*settle,
+        r[3]-(.1*sprint+.1*air+(long||heavy?.39*low:0))*settle,
         r[4]+(-.021*dx+hit*.24)*settle,
         r[5]+.4*drop+(.38*sprint+inertia.roll-.43*low)*settle,'ZXY')
       right.rotation.y=.11*pose.sway-.035*impact
+      if(heavy){
+        support.position.set(0,pose.grip,0)
+        support.rotation.set(.014,pose.gripTurn,.07,'ZXY')
+      }
       free.position.set(l[0]+dx*.49,l[1]+dy*.61-lower-dip*2-24*carry,l[2]+2.5*sprint+inertia.z*.71)
       free.rotation.set(l[3],l[4],l[5]-inertia.roll*.36,'YXZ')
       leadElbow.set(27+6.7*pose.sway,-29+5.5*drive-3*impact,3-6*drive)
@@ -543,7 +550,8 @@ export function createViewmodel(ctx) {
       }
     }else if(melee){
       followWrist(forearmR,right,leadElbow,rig,41)
-      followWrist(forearmL,free,trailElbow,null,41)
+      if(heavy)followWrist(forearmL,support,trailElbow,rig,41)
+      else followWrist(forearmL,free,trailElbow,null,41)
     }else{
       followWrist(forearmR,right,elbowR,rig)
       followWrist(forearmL,support,elbowL,rig)

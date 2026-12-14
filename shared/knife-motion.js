@@ -111,3 +111,109 @@ export function knifePose(age,variant=0,hit=false,out={right:[],left:[]}){
   out.travel=ease(t,.02,.165)-ease(t,.25,.45)
   return out
 }
+
+// Longer silhouettes use their own center pass, recovery, hand spacing
+// and shoulder lag. The rig stays camera-relative in both renderers.
+function crossing(at,d,pitch,roll,twist,z){
+  const reach=d*cos(pitch)
+  return [at,reach*sin(roll),-reach*cos(roll),z,pitch,twist,roll]
+}
+function swings(duration,ready){
+  return (...poses)=>track([[0,...ready],...poses,[duration,...ready]])
+}
+const sweep=swings(.77,[21.4,-18.7,-45.9,-.97,-.39,.24])
+const weight=swings(1.18,[26.6,-24.1,-45.8,-.68,.22,.274])
+const sword=[
+  sweep(
+    [.082,26.9,-12.9,-37.1,-.68,-.54,-.14],
+    [.149,30.3,-5.2,-40.1,-.73,-.27,-.37],
+    [.196,26.2,-3.6,-47.3,-.89,.03,.31],
+    crossing(.245,43.5,-1.02,1.18,.23,-52.9),
+    [.307,-3.4,-8.4,-53.3,-.83,-.22,1.67],
+    [.383,-14.1,-13.8,-39.4,-.65,-.64,2.23],
+    [.465,-8.89,-18.62,-36.6,-.66,-.79,2.17],
+    [.573,9.57,-23.8,-38.1,-.97,-.52,1.61],
+    [.702,22.75,-18.3,-44.1,-1.03,-.31,.11]),
+  sweep(
+    [.076,12.1,-17.2,-39.91,-.87,-.6,1.08],
+    [.137,-9.2,-12.3,-37.2,-.73,-.31,1.71],
+    [.186,-17.2,-10.92,-42.31,-.92,-.11,1.2],
+    crossing(.245,43.5,-1.05,-.42,.29,-52.2),
+    [.305,21.41,-14.8,-48.36,-.89,.18,-.93],
+    [.388,30.1,-8.67,-37.9,-.51,-.49,-.62],
+    [.49,28.77,-13.7,-35.9,-.61,-.59,-.27],
+    [.68,19.9,-21.31,-43.1,-1.04,-.35,.4]),
+  sweep(
+    [.091,28.96,-10.88,-40.16,-.73,-.5,.08],
+    [.162,23.5,4.86,-43.2,-.48,-.29,.21],
+    [.206,19.87,-1.29,-48.79,-.79,.07,.44],
+    crossing(.245,43.5,-1.01,.61,.22,-53.47),
+    [.315,3.68,-24.41,-50.73,-1.17,-.27,1.2],
+    [.409,-2.46,-28.46,-42.09,-1.45,-.42,1.47],
+    [.542,9.56,-24.3,-39.67,-1.39,-.31,.96],
+    [.681,23.13,-17.63,-43.71,-.93,-.41,.13])
+]
+const sledge=[
+  weight(
+    [.105,25.46,-18.62,-42.11,-.64,.2,.33],
+    [.258,23.63,-13.91,-45.45,-.5,.39,-.11],
+    [.317,22.31,-9.67,-45.72,-.61,.48,.18],
+    [.365,18.23,-3.44,-44.41,-.84,.31,.52],
+    crossing(.41,46.7,-1.09,.65,.16,-50.4),
+    [.502,5.38,-24.7,-50.71,-1.23,.02,.79],
+    [.603,3.53,-28.24,-45.58,-1.47,-.19,1.12],
+    [.73,6.14,-26.08,-40.2,-1.43,-.24,1.19],
+    [.936,19.26,-27.86,-40.96,-1.04,.16,.79],
+    [1.087,27.79,-23.6,-44.6,-.67,.24,.21]),
+  weight(
+    [.129,21.95,-17.23,-38.39,-.58,.19,.11],
+    [.27,28.35,-10.37,-36.73,-.56,.07,-.34],
+    [.348,30.91,-8.9,-41.43,-.79,-.07,.17],
+    crossing(.41,46.7,-1.03,1.2,.19,-49.21),
+    [.48,-1.67,-13.33,-48.66,-.94,.07,1.85],
+    [.628,-11.24,-16.31,-37.91,-.72,-.43,2.18],
+    [.772,-6.19,-20.02,-35.23,-.76,-.64,2.1],
+    [.92,8.15,-26.64,-37.54,-1.06,-.12,1.58],
+    [1.094,27.19,-23.2,-44.2,-.65,.23,.22]),
+  weight(
+    [.168,14.07,-17.52,-37.51,-.61,.17,1.26],
+    [.291,-4.31,-15.92,-35.95,-.47,-.34,1.49],
+    [.354,-12.39,-15.72,-40.11,-.79,-.26,.88],
+    crossing(.41,46.7,-1.03,-.14,.14,-49.2),
+    [.515,20.36,-21.12,-45.23,-.87,.21,-.46],
+    [.655,29.8,-19.15,-40.49,-.57,.37,-.24],
+    [.815,25.4,-18.42,-34.83,-.64,.31,-.15],
+    [1.07,25.2,-25.38,-43.7,-.76,.1,.39])
+]
+
+export function meleePose(id,age,variant=0,hit=false,out={right:[],left:[]}){
+  if(id==='knife')return knifePose(age,variant,hit,out)
+  const heavy=id==='sledge'
+  const contact=heavy?.41:.245,duration=heavy?1.18:.77
+  const t=duration*clip(age/duration),v=variant%3
+  const side=v===(heavy?2:1)?-1:1
+  const tau=t-contact
+  const jolt=hit&&tau>0?sin(tau*(heavy?48:59))*exp(-tau*(heavy?15:21))*
+    (1-ease(tau,.18,.41)):0
+  const lag=hit&&tau>0?(heavy?.046:.031)*ease(tau,0,heavy?.057:.041)*
+    (1-ease(tau,.081,heavy?.52:.34)):0
+  const phase=(t-lag)/contact
+  const returnAge=(tau-lag)/(duration-contact)
+  const motion=heavy?sledge:sword
+  motion[v](t-lag,out.right)
+  left[v](t/duration*.62,out.left)
+  out.right[2]+=(heavy?7.53:4.7)*jolt
+  out.right[3]+=(heavy?.24:.16)*jolt
+  out.right[5]-=side*(heavy?.12:.19)*jolt
+  out.left[1]-=2.1*jolt
+  out.travel=ease(phase,.07,.82)-ease(returnAge,.21,.73)
+  out.drive=ease(phase,.22,.97)-ease(returnAge,.19,.84)
+  out.sway=side*(.59*ease(phase,.02,.68)-1.51*ease(phase,.66,1.29)
+    +1.07*ease(returnAge,.34,.82)-.15*ease(returnAge,.82,1))
+  out.impact=hit?sin(PI*ease(tau,0,heavy?.156:.123)):0
+  // Slide the support glove along its own local axis. Both the wrist and
+  // sleeve inherit this frame, including impact deflection.
+  out.grip=17.3+5.9*ease(phase,.09,.61)-9.15*ease(phase,.7,1.2)+3.25*ease(returnAge,.32,.94)
+  out.gripTurn=-.72+.32*out.sway-.18*out.drive
+  return out
+}

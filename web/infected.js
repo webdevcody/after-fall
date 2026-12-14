@@ -1,10 +1,12 @@
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
-import {workwear} from './workwear.js'
+import {wardrobeGeometry} from '../shared/actors/wardrobe.js'
+import {crestGeometry} from '../shared/actors/crest.js'
+import {threatMotion} from '../shared/actors/threat-motion.js'
 import {motionDriver,impactPhase} from '../shared/actors/infected-motion.js'
 
-const flannels = [0,0x47807e,0x978345,0x5e6580,0x64653f]
+const flannels = [0,0x3e525c,0x867037,0x358379,0x2e4058,0xb69b76,0x47513d,0x5e3847]
 const {sin,cos} = Math
 
 export function infectionGrain() {
@@ -170,7 +172,7 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
   }
 }
 
-export function infectedBody(actor, model, grain, height, wardrobe) {
+export function infectedBody(actor, model, grain, height, wardrobe, lightActor) {
   const object = model ? clone(model.scene) : emergencyRig(actor.mutant)
   const wounds = Array.from({length:3},()=>new T.Vector3(0,-8,0))
   const bones = {}, materials = [], pulse={value:0}
@@ -192,11 +194,80 @@ export function infectedBody(actor, model, grain, height, wardrobe) {
     const m = o.material
     materials.push({m,base:m.emissive?.clone()})
   })
-  if(model && !actor.mutant && typeof document!=='undefined') workwear(bones.Head,actor.style,wardrobe)
   actor.root.add(object)
   const animate=model ? motionDriver(actor,bones,model.animations,height) : null
+  const specialize=model ? threatMotion(actor,bones) : null
   let time=actor.id*1.73, flash=0, slot=0
-  const skin=object.getObjectByProperty('isSkinnedMesh',true)?.skeleton
+  const baseMesh=object.getObjectByProperty('isSkinnedMesh',true)
+  const skin=baseMesh?.skeleton
+  let outfit
+  // Bind only the selected panel to the existing live skeleton. The web
+  // game keeps the small base GLBs and one shared geometry per silhouette.
+  function dress() {
+    if(!skin)return
+    const boss=actor.role==='boss',runner=actor.role==='runner'
+    const style=actor.mutant?(boss?8:0):runner?(actor.combatId%2?6:2):actor.style
+    if(outfit)outfit.visible=!!style
+    if(!style)return
+    if(!wardrobe.has(style)) {
+      const rig=skin.bones.map(b=>b.name)
+      wardrobe.set(style,boss?crestGeometry(rig):wardrobeGeometry(style,rig))
+    }
+    if(outfit) {
+      outfit.geometry=wardrobe.get(style)
+      outfit.material.color.set(runner?0xff8a65:0xffffff)
+      return
+    }
+    const mat=new T.MeshStandardMaterial({
+      color:runner?0xff8a65:0xffffff,vertexColors:!boss,roughness:boss?.61:.78,side:T.DoubleSide
+    })
+    if(boss) {
+      mat.customProgramCacheKey=()=> 'afterfall-crest'
+      mat.onBeforeCompile=shader=>{
+        shader.uniforms.pulse=pulse
+        shader.uniforms.grain3D={value:grain}
+        const coords='varying vec2 vCrest; varying vec3 crust;\n'
+        shader.vertexShader=coords+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nvCrest=uv; crust=position;')
+        shader.fragmentShader='uniform float pulse; uniform highp sampler3D grain3D;\n'+coords+shader.fragmentShader
+          .replace('#include <map_fragment>',`
+            float grit=texture(grain3D,crust*3.47).r;
+            float stratum=texture(grain3D,crust*.62).r;
+            float speckle=texture(grain3D,crust*.18).r;
+            float ridge=.42*grit+.38*stratum+.2*speckle;
+            float seam=1.-smoothstep(.004,.035,abs(.57-.3*speckle-.7*stratum));
+            float vein=smoothstep(.36,.93,vCrest.y)*(1.-abs(vCrest.x-.5))*(.11+.74*ridge);
+            vein+=.24*seam*smoothstep(.33,.69,speckle);
+            vec3 shell=mix(vec3(.054,.012,.009),vec3(.4,.19,.061),
+              smoothstep(.23,.93,.46*vCrest.x+.54*ridge));
+            diffuseColor.rgb=mix(shell,vec3(.58,.14,.021),vein)*(.2+ridge*1.35);
+          `)
+          .replace('#include <normal_fragment_maps>',`
+            #include <normal_fragment_maps>
+            vec3 dx=dFdx(vViewPosition),dy=dFdy(vViewPosition);
+            vec3 tx=cross(dy,normal),ty=cross(normal,dx);
+            vec3 slope=tx*dFdx(ridge)+ty*dFdy(ridge);
+            float det=dot(dx,tx);
+            normal=normalize(max(1e-9,abs(det))*normal+.003*sign(det)*slope);
+          `)
+          .replace('#include <emissivemap_fragment>',`
+            totalEmissiveRadiance+=vec3(1.21,.31,.026)*vein*pulse;
+          `)
+      }
+    } else dye(mat,baseMesh,actor,wounds,grain,pulse)
+    outfit=new T.SkinnedMesh(wardrobe.get(style),mat)
+    outfit.name=boss?'Crest':'Workwear'
+    outfit.position.copy(baseMesh.position)
+    outfit.quaternion.copy(baseMesh.quaternion)
+    outfit.scale.copy(baseMesh.scale)
+    outfit.bind(skin,baseMesh.bindMatrix)
+    outfit.boundingSphere=baseMesh.boundingSphere
+    outfit.receiveShadow=baseMesh.receiveShadow
+    outfit.castShadow=baseMesh.castShadow
+    materials.push({m:mat,base:mat.emissive.clone()})
+    baseMesh.parent.add(outfit)
+    lightActor?.(outfit)
+  }
   function hurt(point,bone) {
     flash=1
     // Project the point back through the nearest joint so a bent torso or
@@ -216,8 +287,13 @@ export function infectedBody(actor, model, grain, height, wardrobe) {
         (actor.hp>0 ? 1 : 1-T.MathUtils.smoothstep(elapsed,0,1))
     }
     if(!paintOnly) {
-      if(animate) animate(dt)
+      if(animate) {animate(dt);specialize()}
       else poseRig(bones,action==='walk' ? actor.gait*2*Math.PI : time*2.1,action,Math.min(1,elapsed/duration))
+    }
+    if(outfit && actor.role==='runner') {
+      const warning=Math.min(1,(actor.rush??0)*.87+.12)
+      const k=actor.hp>0?warning:0
+      outfit.material.emissive.setRGB(.057*k,.011*k,.003*k)
     }
     if(flash>0) {
       flash=Math.max(0,flash-dt*6.7)
@@ -230,6 +306,7 @@ export function infectedBody(actor, model, grain, height, wardrobe) {
   return {
     pose,hurt,bones,
     reset() {
+      dress()
       flash=slot=0
       for(const wound of wounds) wound.set(0,-8,0)
       for(const {m,base} of materials) if(base) m.emissive.copy(base)

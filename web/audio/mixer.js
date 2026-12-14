@@ -1,18 +1,34 @@
 import foley from './foley.json'
 import field from './field.json'
 import {physicalCues, sampleRate} from './physical.js'
+import {gearCues} from './gear.js'
 
 const files = [
   [new URL('./foley.mp3', import.meta.url), foley],
   [new URL('./field.mp3', import.meta.url), field]
 ]
 
+function register(bank, audio, name, samples) {
+  const buffer = audio.createBuffer(1, samples.length, sampleRate)
+  buffer.copyToChannel(samples, 0)
+  bank[name] = {buffer, takes:[[0,buffer.duration]], last:-1}
+}
+
+async function synthesize(bank, decoder, signal) {
+  for (const [name, render] of Object.entries(gearCues(sampleRate))) {
+    // Give scene loading and input a chance between the longer waveforms.
+    await new Promise(resolve=>setTimeout(resolve,0))
+    if (signal.aborted) return
+    register(bank, decoder, name, render())
+  }
+}
+
 // Decode two mono sound sprites off the live audio graph. Clip times in each
 // manifest refer to the decoded recording, independent of output sample rate.
 export async function loadRecordings(bank, signal) {
   if (!globalThis.OfflineAudioContext) return
-  const decoder = new OfflineAudioContext(1, 1, 32000)
-  await Promise.all(files.map(async ([url, cues]) => {
+  const decoder = new OfflineAudioContext(1, 1, sampleRate)
+  const recordings = files.map(async ([url, cues]) => {
     try {
       const res = await fetch(url, {signal})
       if (!res.ok) throw Error('HTTP ' + res.status)
@@ -23,7 +39,8 @@ export async function loadRecordings(bank, signal) {
     } catch (err) {
       if (!signal.aborted) console.warn('Sound recording unavailable', url.href, err)
     }
-  }))
+  })
+  await Promise.all([...recordings,synthesize(bank,decoder,signal)])
 }
 
 export const between = (a, b) => a + Math.random() * (b - a)
@@ -61,9 +78,7 @@ function impulse(audio) {
 export function createMixer(ctx, audio, bank) {
   // These cues do not wait for the two recordings or their decoders.
   for (const [name, samples] of Object.entries(physicalCues())) {
-    const buffer = audio.createBuffer(1, samples.length, sampleRate)
-    buffer.copyToChannel(samples, 0)
-    bank[name] = {buffer, takes:[[0,buffer.duration]], last:-1}
+    register(bank, audio, name, samples)
   }
   const master = audio.createGain()
   master.gain.value = 0

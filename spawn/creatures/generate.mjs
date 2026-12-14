@@ -10,6 +10,8 @@ import { createBodyPhysics } from '../../shared/actors/body-physics.js'
 import { recordCrawl } from './crawl.mjs'
 import { parts as addParts } from './parts.mjs'
 import { variants } from './variants.mjs'
+import { crestGeometry } from '../../shared/actors/crest.js'
+import { threatMotion } from '../../shared/actors/threat-motion.js'
 
 const loader = new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:async()=>null}))
 const flat = {height:()=>0,walls:[],obstacles:[]}
@@ -183,6 +185,46 @@ function record(model,mutant,id,name,duration) {
   return frames.filter((_,i)=>i===n||i%2===0)
 }
 
+function special(model,mutant,sprint,duration) {
+  const r=actorRig(model,mutant,0),{actor,bones}=r
+  const pose=threatMotion(actor,bones)
+  const n=Math.round(60*duration)
+  Object.assign(actor,{
+    role:mutant?'boss':'runner',styleName:mutant?'shock':'',swipe:mutant,
+    profile:mutant?{contact:.92}:null,rush:sprint?1:0,hp:1,
+    strideScale:sprint?1.47:1.31,distance:8
+  })
+  r.action(mutant?'idle':'walk',1)
+  const frames=[]
+  for(let i=-n;i<=n;i++) {
+    const t=duration*i/n
+    if(!i && mutant)r.action('lunge',duration)
+    if(!mutant) {
+      actor.gait=1+i/n
+      actor.root.position.z=actor.gait*1.082*actor.strideScale
+    }
+    r.sample(mutant?Math.max(0,t):t+2)
+    pose()
+    if(i<0)continue
+    if(mutant)stance(bones,true,0,'shock',t)
+    const state={}
+    for(const [joint,bone] of Object.entries(bones)){
+      state[joint]={q:bone.quaternion.clone().normalize(),p:bone.position.clone()}
+    }
+    frames.push(state)
+  }
+  if(!mutant){
+    for(let i=n-6;i<=n;i++) {
+      const mix=smooth(n-6,n,i)
+      for(const k in frames[i]) {
+        frames[i][k].q.slerp(frames[0][k].q,mix)
+        frames[i][k].p.lerp(frames[0][k].p,mix)
+      }
+    }
+  }
+  return frames.filter((_,i)=>i%2===0)
+}
+
 async function generate(name) {
   const original=readFileSync(new URL('../../public/creatures/'+name+'.glb',import.meta.url))
   const source=await loader.parseAsync(original.buffer.slice(original.byteOffset,original.byteOffset+original.length),'')
@@ -213,6 +255,29 @@ async function generate(name) {
   addParts(doc,source,append)
   const mutant=name==='mutant'
   variants(doc,source,append,mutant)
+  if(mutant) {
+    const shell=crestGeometry(doc.skins[0].joints.map(i=>doc.nodes[i].name))
+    const attributes={}
+    for(const [key,name] of Object.entries({
+      POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',JOINTS_0:'skinIndex',WEIGHTS_0:'skinWeight'
+    })) {
+      const attr=shell.getAttribute(name)
+      const ix=append(attr.array,'VEC'+attr.itemSize,attr.itemSize)
+      const accessor=doc.accessors[ix]
+      doc.bufferViews[accessor.bufferView].target=34962
+      if(attr.normalized)accessor.normalized=true
+      if(key==='POSITION') {
+        accessor.min=shell.boundingBox.min.toArray()
+        accessor.max=shell.boundingBox.max.toArray()
+      }
+      attributes[key]=ix
+    }
+    const indices=append(shell.index.array,'SCALAR',1)
+    doc.bufferViews[doc.accessors[indices].bufferView].target=34963
+    const material=doc.materials.push({name:'Crest',doubleSided:true,
+      pbrMetallicRoughness:{baseColorFactor:[.29,.11,.035,1],roughnessFactor:.55,metallicFactor:0}})-1
+    doc.meshes[0].primitives.push({attributes,indices,material})
+  }
   function take(name,frames,times) {
     const input=add(times,'SCALAR',frames.length)
     const anim={name,channels:[],samplers:[]}
@@ -233,6 +298,10 @@ async function generate(name) {
     doc.animations.push(anim)
   }
   const upright={reach:1.15,grab:1.15,shove:.97,collapse:2.3}
+  for(const [key,duration] of Object.entries(mutant?{shock:2}:{jog:.7,sprint:.4})) {
+    const frames=special(source,mutant,key==='sprint',duration)
+    take(key,frames,frames.map((_,i)=>duration*i/(frames.length-1)))
+  }
   const prone={buckle:.87,crawl:mutant ? 1.08 : 1.43,snatch:1.15,struggle:1.15,retreat:.97,sprawl:2.3}
   for(const [action,duration] of Object.entries({...upright,...prone})) {
     for(const id of [0,1]) {

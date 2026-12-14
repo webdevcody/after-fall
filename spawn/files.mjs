@@ -5,7 +5,17 @@ import { asset } from './api.mjs'
 import { SpawnError } from './auth.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
-const allowed = /^(?:public\/interface\/barlow-condensed-600\.woff2|spawn\/interface\/afterfall\.png|spawn\/(?:allies\/responder\.glb|arena\/town\.glb|arms\/(?:pistol|knife|free|shove|support|left|right|(?:carbine|scatter)(?:-world)?)\.glb|audio\/[a-z]+\.mp3)|(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb)$/
+// Allow only authored public media. Never accept arbitrary paths from
+// generated source, directory listings or the game account's local state.
+const allowed = [
+  /^public\/interface\/barlow-condensed-600\.woff2$/,
+  /^spawn\/interface\/afterfall\.png$/,
+  /^spawn\/allies\/responder\.glb$/,
+  /^spawn\/arena\/town\.glb$/,
+  /^spawn\/arms\/(?:free|shove|support|left|right|(?:pistol|knife|carbine|scatter|sword|sledge|ak|deagle)(?:-world)?)\.glb$/,
+  /^spawn\/audio\/[a-z]+\.mp3$/,
+  /^(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb$/
+]
 
 export async function projectFile(path) {
   const local = join(root, path)
@@ -18,7 +28,7 @@ export async function projectFile(path) {
 }
 
 export async function media(path) {
-  if (!allowed.test(path)) throw new SpawnError('Unrecognized asset in Spawn project.')
+  if (!allowed.some(pattern => pattern.test(path))) throw new SpawnError('Unrecognized asset in Spawn project.')
   const bytes = await projectFile(path)
   if (path.endsWith('.png') && bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
     throw new SpawnError('Invalid PNG asset.')

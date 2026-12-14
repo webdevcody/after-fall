@@ -94,7 +94,7 @@ export function grapplePose(actor,bones) {
       Chest.rotation.z+=.116*shock
       Head.rotation.x-=.24*shock
     }
-    if(action==='lunge' && actor.swipe && !actor.crawling) {
+    if(action==='lunge' && actor.swipe && actor.styleName!=='shock' && !actor.crawling) {
       const heavy=actor.styleName==='maul'
       const weight=smoothstep(phase,0,.22)*(1-smoothstep(phase,.62,.96))
       const sweep=smoothstep(phase,.25,.67)

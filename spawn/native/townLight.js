@@ -2,7 +2,7 @@
 // light in the mist and its reflection from the rain film on the street.
 export const schema = 'bool'
 export const local = true
-const lights = new Float32Array(24 * 4)
+const lights = new Float32Array(26 * 4)
 export const buffers = { afStreetLights: lights }
 
 const dim = 1024, span = 56
@@ -54,12 +54,15 @@ function bakeField(layout) {
 
 export function placeLights(layout) {
   lights.fill(0)
-  let beam = 0, accent = 0
+  let beam = 0, accent = 0, vault = 0
   for (const l of layout.lights) {
     if (l.beam) {
       if (beam < 8) lights.set([l.x, l.y, l.z, Math.sqrt(l.power / 100)], 4 * beam++)
+    } else if (l.color === 0xffc381 && vault < 2) {
+      // Reserve both service bulbs, even when all street accents are lit.
+      lights.set([l.x, l.y, l.z, Math.sqrt(l.power / 5)], 96 + 4 * vault++)
     } else if (accent < 8 && ((l.color >> 16) === 255 && (l.y < 2.5 || (l.y > 5 && l.y < 6)) || l.power > 9)) {
-      // Vehicle lamps, shop sign, warm tunnel bulbs and strip lights.
+      // Vehicle lamps, shop sign and strip lights.
       const rgb = [l.color >> 16, (l.color >> 8) & 255, l.color & 255]
       const strength = l.y > 5 ? .64 : l.y < 1 ? .94 : .49
       lights.set([l.x, l.y, l.z, strength], 32 + 4 * accent)
@@ -74,7 +77,8 @@ export const shader = `
 struct AFStreetLightData {
   fixture: array<vec4f, 8>,
   accent: array<vec4f, 8>,
-  hue: array<vec4f, 8>
+  hue: array<vec4f, 8>,
+  vault: array<vec4f, 2>
 }
 var<uniform> afStreetLights: AFStreetLightData;
 
@@ -95,6 +99,18 @@ fn townOcclusion(at: vec3f, normal: vec3f, roughness: f32, metalness: f32) -> f3
     let shade = max(smoothstep(.36, .51, near - y), smoothstep(1.51, 2., far - y));
     let contact = min(.88, max(tile.x, tile.z) + .18 * min(tile.x, tile.z));
     light = mix(1., (1. - contact) * (1. - .29 * shade), ground);
+    // The portable level has thin paint geometry eight millimeters above
+    // the tar. Let exposed aggregate break up the edges of worn stripes.
+    if (abs(at.y - .008) < .0015 && abs(at.x) < 3.58 && close < 22.) {
+      let groove = afNoise(at.xz * vec2f(.105, .071)).r;
+      let grit = afNoise(at.xz * vec2f(.54, .52));
+      let border = min(abs(abs(at.x) - .113), abs(abs(at.x) - 3.498));
+      let wear = groove * .57 + grit.x * .24 + grit.z * .19
+        + .095 * smoothstep(.027, .044, border);
+      let rough = smoothstep(.49, .68, wear);
+      let fade = 1. - smoothstep(14., 22., close);
+      light *= 1. - fade * (.72 * rough + .08 * grit.y);
+    }
   }
   if (plane < .98 && close > 1. && at.y < 10.) {
     let uv = vec2f(at.x + at.z, at.y);
@@ -178,6 +194,29 @@ fn townLightVolume(at: vec3f, normal: vec3f, base: vec3f, wet: f32) -> vec3f {
       * (1. - smoothstep(.35, 1.44, at.y));
     glow += tint * pool * (base * .28 + vec3f(.006));
     if (film > 0.) { glow += strength * vec3f(.907, .944, 1.) * 2.96 * film * townGlint(ray, -delta, .047); }
+  }
+  // The lamps under the ribbed arch have much shorter halos and warmer
+  // spill than open-air streetlights. Stop each halo at the first surface.
+  if (afStreetLights.vault[0].w > 0. && distance(camera.at.xz, afStreetLights.vault[0].xz) < 28.) {
+    let amber = vec3f(1., .544, .239);
+    for (var i = 0; i < 2; i++) {
+      let lamp = afStreetLights.vault[i];
+      let source = lamp.xyz + vec3f(0., .04, 0.);
+      let t = dot(source - camera.at, dir);
+      if (t <= 0.) { continue; }
+      let p = camera.at + dir * t - source;
+      let r2 = dot(p, p);
+      let fade = 1. - smoothstep(10., 21., t);
+      let unblocked = smoothstep(-.107, .013, depthToHit - t);
+      let veil = (.011 / (.018 + r2) + .009 / (.17 + r2)) * (1. - smoothstep(.23, .83, r2));
+      glow += amber * lamp.w * fade * unblocked * veil;
+      if (film > 0.) { glow += amber * .82 * lamp.w * film * townGlint(ray, source - at, .042); }
+    }
+    let label = abs(vec3f(at.x - 18.26, at.y - 3.499, abs(at.z + 13.34) - 4.086));
+    if (all(label < vec3f(.801, .267, .014))) {
+      let falloff = (1. - smoothstep(7., 19., depthToHit)) * (1. - label.x * .53);
+      glow += amber * base * .33 * falloff;
+    }
   }
   return glow;
 }

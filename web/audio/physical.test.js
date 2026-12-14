@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { physicalCues, sampleRate } from './physical.js'
+import { gearCues } from './gear.js'
+import { cueGain } from '../../shared/cues.js'
 
 test('original heartbeat and swipe have bounded levels, silent edges and reproducible renders', () => {
   const cues = physicalCues()
@@ -18,4 +20,24 @@ test('original heartbeat and swipe have bounded levels, silent edges and reprodu
     return Math.sqrt(part.reduce((s,x)=>s+x*x,0) / part.length)
   }
   assert.ok(level(.004)>level(.16) && level(.16)>5*level(.11))
+})
+
+test('synthesized gear and threat sounds match their timing and peak budget', () => {
+  const sources = gearCues(sampleRate)
+  assert.deepEqual(Object.keys(sources).sort(),Object.keys(cueGain).sort())
+  for(const [name,render] of Object.entries(sources)) {
+    const data = render()
+    assert.equal(Math.abs(data[0]),0)
+    assert.equal(Math.abs(data.at(-1)),0)
+    const peak=Math.max(...data.map(Math.abs))
+    assert.ok(peak>.80 && peak<.82,name)
+    assert.ok(peak*cueGain[name] < .54,name)
+    if (name==='sword' || name==='sledge') {
+      const contact = name==='sword' ? .245 : .41
+      const t=data.findIndex(n=>Math.abs(n)===peak)/sampleRate
+      assert.ok(t>contact-.1 && t<contact,name+' peak at '+t)
+    }
+  }
+  assert.ok(sources.deagle().length > sources.ak().length)
+  assert.ok(sources.windup().length/sampleRate<.92)
 })

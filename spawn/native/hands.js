@@ -1,3 +1,5 @@
+import {cases} from '../../shared/case-marks.js'
+import {isMelee} from '../run.js'
 import {pose} from '../arms/pose.js'
 import {poses} from './assets.js'
 
@@ -7,24 +9,25 @@ const pieces={}
 let current=null,held=null,lamp=null,rim=null,lastId='',scale=0
 
 function createStock(p){
-  const wide=p.type==='scatter',long=p.type==='carbine'
-  const large=wide||long
-  const height=large?.253:.267
-  const heading=(p.x+p.z)*.134
+  const type=p.type
+  const {length,height,width,scale}=cases[type]
+  const heading=p.heading??(p.x+p.z)*.134
   const box=spawn({
-    at:[1,p.x,p.floorY+height/2,p.z], rotation:[0,heading,0],
-    size:[large?.89:.49,height,large?.42:.32],handcase:{kind:p.type},passable:true
+    at:[1,p.x,p.floorY+height/2,p.z],rotation:[0,heading,0],
+    size:[length,height,width],handcase:{kind:type},passable:true
   })
   let item
-  if(large){
-    const model=poses[wide?'scatter-world':'carbine-world']
+  if(scale){
+    const model=poses[type+'-world']
     item=spawn({
       at:[1,p.x,p.floorY+height,p.z],rotation:[0,heading+Math.PI/2,0],
-      size:[model.width*1.32,model.height*1.32,.8],
-      handwide:wide,handlong:long,passable:true
+      size:[model.width*scale,model.height*scale,length],
+      handwide:type==='scatter',handlong:type==='carbine',handakWorld:type==='ak',handdeagleWorld:type==='deagle',
+      handpistolWorld:type==='pistol',handknifeWorld:type==='knife',
+      handswordWorld:type==='sword',handsledgeWorld:type==='sledge',passable:true
     })
   }
-  return {box,item}
+  return {box,item,type}
 }
 
 function discard(p,slot){
@@ -49,7 +52,8 @@ function clear(){
 function attach(eye){
   held=spawn({
     at:[eye,0,-.5,-.1],rotation:[0,0,0],size:[.1,.1,.1],passable:true,
-    handpistol:false,handknife:false,handscatter:false,handcarbine:false,handpush:false
+    handpistol:false,handknife:false,handscatter:false,handcarbine:false,handpush:false,
+    handsword:false,handsledge:false,handak:false,handdeagle:false
   })
   const part=()=>({
     at:[eye,0,-.5,-.1],rotation:[0,0,0],passable:true,size:[.1,.1,.1]
@@ -77,6 +81,10 @@ function select(id,depth){
   held.handscatter=id==='scatter'
   held.handcarbine=id==='carbine'
   held.handpush=id==='shove'
+  held.handsword=id==='sword'
+  held.handsledge=id==='sledge'
+  held.handak=id==='ak'
+  held.handdeagle=id==='deagle'
   held.size=size(poses[id])
   for(const key in pieces)pieces[key].size=size(poses[key])
   lastId=id
@@ -107,15 +115,14 @@ export function hands(game,eye,dt){
   if(!held)attach(eye)
   for(const p of game.supplies){
     const slot=stock.get(p)
-    if(p.readyAt<=s.time){
-      if(!slot)stock.set(p,createStock(p))
-    }else if(slot)discard(p,slot)
+    if(slot&&(p.readyAt>s.time||slot.type!==p.type))discard(p,slot)
+    if(p.readyAt<=s.time&&slot?.type!==p.type)stock.set(p,createStock(p))
   }
   const frame=pose(poses,s,dt)
   const id=frame.id
   // A high gesture needs extra near-plane clearance. Keep every part at
   // the same physical scale so a glove cannot occlude its own sleeve.
-  const depth=id==='knife'?.38:s.reloading?.34:.22
+  const depth=id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
@@ -128,5 +135,5 @@ export function hands(game,eye,dt){
   rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised
   const age=s.time-s.shotAt
   const flash=Math.max(0,1-age/.09)
-  lamp['light/lamp'].intensity=(id==='scatter'?155:id==='carbine'?91:118)*flash*flash*(me.reduceFlashing?.23:1)
+  lamp['light/lamp'].intensity=(id==='scatter'?155:id==='carbine'?91:id==='deagle'?138:118)*flash*flash*(me.reduceFlashing?.23:1)
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {after,test} from 'node:test'
-import {playerState} from '../shared/campaign.js'
+import {playerState,pickupPrompt} from '../shared/campaign.js'
 import {hud} from './ui.js'
 
 const created=[]
@@ -21,8 +21,8 @@ const state={
   bestWave:3,bestScore:8650,kills:12,score:1375,
   hurtAt:-100,weaponAt:-100,shotAt:-100
 }
-function draw(changes={},control=buttons){
-  const signals=hud({...state,...changes},control)
+function draw(changes={},control=buttons,enemies=[]){
+  const signals=hud({...state,...changes},control,enemies)
   for(const box of created)if(box.press)box.press={}
   return signals
 }
@@ -41,6 +41,8 @@ test('native display reuses screen boxes and sends start, pause and retry action
   draw({mode:'menu'}); draw({mode:'menu'})
   find('MOUSE 4  JUMP')
   find('HOLD H  STATUS')
+  find('1 / 2  RANGED')
+  find('3  MELEE')
   const menuCount=created.length
   const start=find('START RUN')
   assert.ok(start.text.includes('ENTER'))
@@ -65,9 +67,10 @@ test('quiet exploration, temporary status and weapon feedback follow the run',()
   find('SCORE  1375')
   find('12 / 48')
   noHealth()
-  draw({weapon:'knife',weaponAt:51.7})
-  find('KNIFE')
-  assert.equal(visible().filter(b=>b.text==='KNIFE').length,1)
+  find('2   GLOCK')
+  draw({weapon:'knife',selectedSlot:3,weaponAt:51.7})
+  find('3   KNIFE')
+  assert.equal(visible().filter(b=>b.text.includes('KNIFE')).length,1)
   draw({reloading:true})
   find('RELOADING')
   draw({ammo:3,shotAt:51.9,hurtAt:51.8,health:38})
@@ -82,6 +85,7 @@ test('wave, score and low-ammo notices fade, even in the final two seconds',()=>
   draw({mode:'menu'})
   draw({time:.4,waveTime:.4})
   const intro=find('WAVE 02')
+  assert.match(intro.text,/RUNNERS INBOUND/)
   assert.match(intro.style,/opacity:1.00/)
   assert.equal(visible().length,1)
   draw({time:1.64,waveTime:1.64})
@@ -115,19 +119,58 @@ test('pause switches classic mode, separating the countdown from the wave number
 })
 
 test('rebound pickup key and one-press shove take priority over other prompts',()=>{
-  draw({prompt:'E · Scattergun ammo'})
-  find('X  /  SCATTERGUN AMMO')
-  draw({grabbed:true,prompt:'E · Carbine'})
-  assert.ok(!visible().some(b=>b.text.includes('CARBINE')))
+  draw({pickupAt:51.8,pickupType:'health'})
+  find('MEDICAL KIT USED')
+  noHealth()
+  draw({pickupAt:51.8,pickupType:'ammo'})
+  find('AMMO COLLECTED')
+  draw({prompt:'E · Shotgun ammo'})
+  find('X  /  SHOTGUN AMMO')
+  draw({grabbed:true,prompt:'E · M4A1'})
+  assert.ok(!visible().some(b=>b.text.includes('M4A1')))
   find('PRESS  MOUSE 4  ONCE TO SHOVE').press.pressed=true
   assert.equal(draw({grabbed:true}).jump,true)
   assert.equal(draw({grabbed:true}).jump,undefined)
 })
 
+test('slot hints distinguish the equipped item from an empty reservation and explain replacements',()=>{
+  draw({mode:'menu'})
+  draw()
+  draw({selectedSlot:1,lastGunSlot:1})
+  assert.match(find('1   RESERVED').style,/dashed/)
+  assert.match(find('2   GLOCK').style,/solid/)
+  const active={slots:['ak','deagle','sledge'],selectedSlot:2,weapon:'deagle'}
+  draw({...active,time:53,prompt:pickupPrompt(active,'scatter')})
+  find('X  /  SHOTGUN → 2 · REPLACE DESERT EAGLE')
+  find('1   AK-47')
+  find('2   DESERT EAGLE')
+  find('3   SLEDGEHAMMER')
+  draw({...active,time:55})
+  assert.equal(visible().length,0)
+  draw({...active,time:55,weapon:'sledge',selectedSlot:3,ammo:0,reserve:0,weaponAt:55})
+  assert.ok(visible().every(b=>!b.text.includes('0 / 0') && !b.text.includes('RELOAD')))
+  draw({...active,time:56,ammo:0,reserve:0})
+  find('3  /  MELEE')
+})
+
+test('wave four and nearby windups have brief cues that yield to the shove action',()=>{
+  const run={wave:4,waveTime:.25,x:1,z:1}
+  draw(run)
+  find('WAVE 04  /  BOSS WAVE')
+  const boss={id:2,hp:1,role:'boss',action:'lunge',style:'shock',x:3,z:1,impact:52.8}
+  draw(run,buttons,[boss])
+  find('SHOCKWAVE · MOVE AWAY')
+  draw({...run,grabbed:true},buttons,[boss])
+  find('ONCE TO SHOVE')
+  assert.equal(visible().length,1)
+  draw({...run,time:55,waveTime:3},buttons,[boss])
+  assert.equal(visible().length,0)
+})
+
 test('phone buttons respect the thumb area and discard hidden presses',()=>{
   pointer.touch=true
   canvas.width=390; canvas.height=844; canvas.safeArea=[0,45,390,763]
-  draw({prompt:'E · Carbine'})
+  draw({prompt:'E · M4A1'})
   const pads=visible().filter(b=>b.press)
   assert.equal(pads.length,6)
   for(const box of pads){
@@ -140,10 +183,18 @@ test('phone buttons respect the thumb area and discard hidden presses',()=>{
   }
   find('FIRE').press={pressed:true,held:true}
   pads.find(b=>b.text==='TAKE').press.pressed=true
-  const press=draw({prompt:'E · Carbine'})
+  const press=draw({prompt:'E · M4A1'})
   assert.equal(press.fire,true)
   assert.equal(press.held.fire,true)
   assert.equal(press.collect,true)
+  find('SWAP').press.pressed=true
+  assert.equal(draw().slot3,true)
+  const melee={slots:['ak','pistol','sword'],selectedSlot:3,weapon:'sword'}
+  draw(melee)
+  find('SWAP').press.pressed=true
+  assert.equal(draw(melee).slot1,true)
+  find('HIT')
+  draw()
   find('KIT').press.pressed=true
   draw(); draw()
   find('WAVE 02')

@@ -2,9 +2,12 @@
 // bridge. Progression, hit tests, placement and all clocks are shared here.
 import { director, maxEnemies, pointsForKill, spawnPicker, waveAt, waveBonus } from '../shared/director.js'
 import { attackProfile, attackStyle, strikeLands } from '../shared/combat.js'
+import { canShock, runnerPace, shock, shockDamage, threatProfile } from '../shared/threats.js'
 import { move, visible } from '../shared/navigation.js'
 import { animate, chest, createSeat, distance } from './seat.js'
 import { contact } from './contact.js'
+import { isMelee, meleeContacts, resetPickup, syncPickup, weaponDamage } from '../shared/campaign.js'
+export { equipment, isMelee, swapDuration, pickupPrompt } from '../shared/campaign.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
 const spread = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.8, .8], [.8, -.8], [-.8, .8], [-.8, -.8]]
@@ -36,7 +39,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     schedule = director(random)
     pace = waveAt(0)
     enemies.length = 0
-    for (const p of supplies) p.readyAt = 0
+    for (const p of supplies) resetPickup(p)
     for (const g of players.values()) {
       g.reset(0)
       g.pick = picker(g)
@@ -122,22 +125,25 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       if (d < range) { closest = g; range = d }
     }
     if (recycle) {
-      const stale = enemies.findIndex(e => e.action === 'walk' && e.hp === (e.mutant ? 132 : 64) &&
+      const stale = enemies.findIndex(e => e.role !== 'boss' && e.action === 'walk' && e.hp === e.maxHp &&
         living.every(g => distance(e, g.feet) > 18 && !clear(g.camera.position, chest(e))))
       if (stale < 0) return false
       enemies.splice(stale, 1)
     }
-    const mutant = kind === 'mutant', seed = random()
-    enemies.push({
+    const profile = threatProfile(kind, waveAt(time).wave, ++serial, living.length - 1, random)
+    const phase = random() * 6.28
+    const e = {
       severed: 0, severedPart: 0, severedAt: -100, crawling: false, crawlAt: -100,
-      id: ++serial, generation: round, x, z, y: height(x, z), kind, mutant, hp: mutant ? 132 : 64,
-      phase: random() * 6.28, speed: (mutant ? 1.58 : 1.26) + (seed - .5) * .288,
-      scale: (mutant ? 1.116 : 1) * (.965 + .07 * random()),
+      id: serial, generation: round, x, z, y: height(x, z), phase, ...profile,
+      kind: profile.mutant ? 'mutant' : 'zombie', maxHp: profile.hp,
+      rushAt: -100, rushReady: 0, shockReady: 0, braceUntil: 0,
       action: 'walk', actionAt: time, until: 0, attackAt: 0, impact: 0, vx: 0, vz: 0,
-      yaw: atan2(closest.feet.x - x, closest.feet.z - z), variant: seed < .5 ? '' : '2',
+      yaw: atan2(closest.feet.x - x, closest.feet.z - z), variant: phase < 3.14 ? '' : '2',
       targetId: closest.id, style: 'grab', attempts: 0, resolved: false, deathAt: -100,
       hitAt: -100, hitCount: 0, hitX: 0, hitY: 0, hitZ: 0, hitPart: 0, hitBy: 0
-    })
+    }
+    enemies.push(e)
+    if (e.role === 'boss') emit('bossArrival', chest(e), closest.id, e.id)
     arrivals++
     return true
   }
@@ -149,6 +155,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     const friends = living.length - 1
     const capacity = min(maxEnemies, Math.ceil(waveAt(time).capacity * (1 + .38 * friends)))
     function place(kind) {
+      if (kind === 'boss' && enemies.some(e => e.role === 'boss' && e.hp > 0)) return true
       for (let offset = 0; offset < living.length; offset++) {
         const g = living[(arrivals + offset) % living.length]
         if (g.pick(kind, arrivals, count >= capacity)) {
@@ -182,15 +189,23 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
   // the room's exported cover as well as the nearest infected silhouette.
   function attack(game, weapon) {
     const { camera, state: s } = game
-    const melee = weapon === 'knife', wide = weapon === 'scatter'
+    const melee = isMelee(weapon), wide = weapon === 'scatter'
     const hits = new Map(), p = camera.position
-    for (let i = 0; i < (wide ? spread.length : 1); i++) {
+    if (melee) {
+      const swept = meleeContacts(enemies, weapon, (e, reach) => {
+        const hit = contact(e, p, camera.rotation.y, camera.rotation.x, time, true, reach)
+        return hit && clear(p, hit.point) ? hit : null
+      })
+      for (const [e, hit] of swept) hits.set(e, { ...hit, count: 1 })
+    }
+    const samples = melee ? 0 : wide ? spread.length : 1
+    for (let i = 0; i < samples; i++) {
       const yaw = camera.rotation.y + spread[i][0] * .058
       const pitch = camera.rotation.x + spread[i][1] * .058
       let candidate, nearest
       for (const e of enemies) {
         if (e.hp <= 0) continue
-        const hit = contact(e, p, yaw, pitch, s.time, melee)
+        const hit = contact(e, p, yaw, pitch, time, false)
         if (!hit || hit.distance >= (nearest?.distance ?? 70) || !clear(p, hit.point)) continue
         nearest = hit
         candidate = e
@@ -203,9 +218,6 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       }
     }
     for (const [e, hit] of hits) {
-      // A teammate can interrupt a grab. Detach before applying the new
-      // reaction so releasing the victim cannot overwrite a hit or a fall.
-      detach(e)
       e.hitAt = time
       e.hitBy = game.id
       e.hitPart = hit.part
@@ -215,9 +227,17 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       e.hitZ = hit.point.z
       if (melee) s.knifeHit = true
       const h = hit.part === -1, limb = hit.part > 0
-      const damage = melee ? 45 : wide ? min(142, 19 + hit.count * 15 + (h ? 24 : 0)) :
-        weapon === 'carbine' ? (h ? 67 : 28) : (h ? 79 : 35)
-      e.hp -= limb ? min(52, Math.ceil(damage * .84)) : damage
+      e.hp -= weaponDamage(weapon, hit.count, h, limb)
+      // Small torso hits do not repeatedly cancel the boss's warning.
+      const armored = e.role === 'boss' && (e.action === 'lunge' || time < e.braceUntil) &&
+        e.hp > 0 && !h && !limb && weapon !== 'sledge'
+      // Free a grabbed teammate before reacting so the release cannot
+      // overwrite a stagger or a death animation.
+      if (!armored) detach(e)
+      if (e.role === 'runner') {
+        e.rushAt = -100
+        e.rushReady = time + 1.45
+      }
       const dropped = hit.part >= 4 && !e.crawling && e.hp > 0
       if (limb) {
         e.severed |= hit.part
@@ -230,7 +250,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         }
       }
       s.hitAt = s.time
-      const force = (wide ? 3.8 : 1.65) * (e.mutant ? .7 : 1)
+      const force = (armored ? 0 : weapon === 'sledge' ? 5.1 : wide ? 3.8 : 1.65) * (e.mutant ? .7 : 1)
       e.vx = -force * sin(camera.rotation.y)
       e.vz = -force * cos(camera.rotation.y)
       if (e.hp <= 0) {
@@ -239,10 +259,13 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         s.killAt = time
         s.kills++
         kills++
-        score += pointsForKill({ kind: e.kind, headshot: h }, weapon)
+        score += pointsForKill({ kind: e.kind, role: e.role, points: e.points, headshot: h }, weapon)
         emit('kill', hit.point, game.id, e.id)
       } else {
-        animate(e, 'hit', time, dropped ? .87 : e.mutant ? .31 : .37)
+        if (!armored) {
+          animate(e, 'hit', time, dropped ? .87 : e.mutant ? .31 : .37)
+          if (e.role === 'boss') e.braceUntil = time + 1.35
+        }
         emit('hit', hit.point, game.id, e.id)
       }
     }
@@ -266,6 +289,15 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     if (e.resolved || time < e.impact) return
     e.resolved = true
     g.windup = null
+    if (e.style === 'shock') {
+      emit('bossShock', chest(e), g.id, e.id)
+      for (const player of living) {
+        if (!player.alive || player.holder || time < player.protectedUntil) continue
+        const damage = shockDamage(distance(e, player.feet), player.feet.y - e.y)
+        if (damage > 0 && clear(chest(e), player.camera.position)) player.hurt(damage)
+      }
+      return
+    }
     if (g.holder || time < g.protectedUntil) return
     const dx = g.feet.x - e.x, dz = g.feet.z - e.z
     const forward = dx * sin(e.yaw) + dz * cos(e.yaw)
@@ -274,7 +306,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         g.camera.position.y - e.y >= (e.crawling ? 1.91 : 2.18) ||
         !clear(chest(e), g.camera.position)) return
     if (e.style === 'grab') g.grab(e)
-    else g.hurt(attackProfile(e.style, e.mutant).damage)
+    else g.hurt(Math.round(attackProfile(e.style, e.mutant).damage * e.damageScale))
   }
 
   function chase(e, dt) {
@@ -290,7 +322,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     if (g?.holder === e) {
       if (time >= e.attackAt) {
         e.attackAt = time + 1.15
-        g.hurt(attackProfile('grab', e.mutant).damage)
+        g.hurt(Math.round(attackProfile('grab', e.mutant).damage * e.damageScale))
       }
       return
     }
@@ -311,19 +343,24 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     }
     // A committed swipe cannot swivel to follow a dodge, steal a different
     // target or stack with another attack on the same tick.
-    if (d < 1.3 * e.scale && !g.holder && !g.windup && time >= e.attackAt &&
+    const slam = canShock(e, time, d)
+    if ((slam || d < 1.3 * e.scale) && !g.holder && !g.windup && time >= e.attackAt &&
         time >= g.protectedUntil && clear(chest(e), camera.position)) {
-      let style = attackStyle(e.id, e.attempts, e.crawling)
+      let style = slam ? 'shock' : attackStyle(e.id, e.attempts, e.crawling)
+      if (style === 'grab' && (e.role === 'runner' || e.role === 'boss')) style = 'maul'
       if ((e.severed & 3) === 3) style = 'maul'
       else if (style === 'swipeL' && (e.severed & 1)) style = 'swipeR'
       else if (style === 'swipeR' && (e.severed & 2)) style = 'swipeL'
-      const profile = attackProfile(style, e.mutant)
+      const profile = slam ? shock : attackProfile(style, e.mutant)
       const dx = feet.x - e.x, dz = feet.z - e.z
-      if (d < (profile.reach - (e.crawling ? .07 : 0)) * e.scale &&
+      if ((slam || d < (profile.reach - (e.crawling ? .07 : 0)) * e.scale) &&
           dx * sin(e.yaw) + dz * cos(e.yaw) >= d * .91) {
         e.yaw = atan2(dx, dz)
         e.style = style
-        e.attempts++
+        if (slam) {
+          e.shockReady = time + shock.cooldown
+          emit('bossWindup', chest(e), g.id, e.id)
+        } else e.attempts++
         e.resolved = false
         animate(e, 'lunge', time, profile.duration)
         e.impact = time + profile.contact
@@ -338,9 +375,18 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     e.yaw += turn * (1 - exp(-dt * 11))
     const stagger = sin(time * (4.2 + e.speed) + e.phase)
     const ramp = min(1, (pace.wave - 1 + pace.waveProgress) / 8)
-    const speed = e.crawling
+    let speed = e.crawling
       ? ((e.mutant ? .69 : .52) + .1 * ramp - .067 * ((e.severed & 1) + ((e.severed >> 1) & 1))) * (1 + .34 * stagger)
       : (e.speed + min(.43, .06 * (pace.wave - 1) + pace.waveProgress * .1)) * (1 + .14 * stagger)
+    if (e.role === 'runner' && !e.crawling) {
+      const before = e.rushAt
+      const lane = Math.abs(turn) < .5 && target.x === feet.x && target.z === feet.z &&
+        clear(chest(e), camera.position) && !enemies.some(other =>
+          e !== other && other.hp > 0 && distance(e, other) < 1.15 &&
+          (other.x - e.x) * sin(e.yaw) + (other.z - e.z) * cos(e.yaw) > 0)
+      speed = runnerPace(e, time, d, lane)
+      if (before !== e.rushAt) emit('runnerRush', chest(e), g.id, e.id)
+    }
     const step = min(max(0, d - .74), dt * speed)
     const heading = angle + .17 * stagger
     let dx = sin(heading) * step, dz = cos(heading) * step
@@ -402,6 +448,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         if (g.state.mode === 'dead' && time >= g.state.deathAt + respawnDelay) deploy(g, true)
         g.state.time = time
       }
+      for (const p of supplies) syncPickup(p, time)
       for (const g of living) g.update(dt, inputs.get(g.id))
       retire()
       advance(dt)

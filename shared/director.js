@@ -1,4 +1,6 @@
 // Pure timing and rules. No renderer, platform API or wall clock.
+import { scheduledKind } from './threats.js'
+
 export const waveDuration=45
 export const maxEnemies=22
 
@@ -21,22 +23,25 @@ export function waveBonus(completedWave){
   return completedWave*250
 }
 
-export function pointsForKill({kind,headshot},weapon){
-  return (kind==='mutant'?175:100)+(headshot?50:0)+(weapon==='knife'?75:0)
+export function pointsForKill({kind,role,points,headshot},weapon){
+  const base=points??(role==='boss'?750:role==='runner'?125:kind==='mutant'?175:100)
+  const melee=weapon==='knife'||weapon==='sword'||weapon==='sledge'
+  return base+(headshot?50:0)+(melee?75:0)
 }
 
 // Credit accumulates across wave boundaries. A full arena banks at most one
 // spawn so a kill immediately opens a spot without building an unbounded queue.
 export function director(random=Math.random){
-  let credit=3,last=0,serial=0,wave=0,retryAt=0
+  let credit=3,last=0,serial=0,wave=0,entry=0,retryAt=0
   return function update(seconds,living,spawn,onWave){
     const pace=waveAt(seconds)
     credit+=Math.min(.1,Math.max(0,seconds-last))*pace.spawnsPerSecond
     last=seconds
-    if(wave!==pace.wave){wave=pace.wave;onWave(pace)}
+    if(wave!==pace.wave){wave=pace.wave;entry=0;onWave(pace)}
     if(!living)credit=Math.max(credit,1)
     while(credit>=1&&seconds>=retryAt){
-      const kind=serial>=3&&random()<pace.mutantChance?'mutant':'zombie'
+      const species=serial>=3&&random()<pace.mutantChance?'mutant':'zombie'
+      const kind=scheduledKind(species,wave,entry)
       const recycle=living>=pace.capacity
       if(!spawn(kind,serial,recycle)){
         // No safe entry or all actors are in view. Do not spin on a failed
@@ -47,6 +52,7 @@ export function director(random=Math.random){
       }
       if(!recycle)living++
       serial++
+      entry++
       credit--
     }
     if(seconds<retryAt)credit=Math.min(1,credit)

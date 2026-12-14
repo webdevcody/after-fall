@@ -5,6 +5,7 @@ import {Vector3} from 'three'
 import {move,visible} from '../../shared/navigation.js'
 import {pursuit} from '../../shared/pursuit.js'
 import {height} from '../../shared/arena/town/road.js'
+import {supplySites} from '../../shared/arena/town.js'
 import {town} from '../native/town.js'
 
 const level=JSON.parse(readFileSync(new URL('./layout.json',import.meta.url),'utf8'))
@@ -39,8 +40,8 @@ test('the native model is self-contained and matches the layout extents',()=>{
 })
 
 test('entries and supplies have clearance and leave concealed approaches',()=>{
-  assert.deepEqual(new Set(level.pickups.map(p=>p.type)),new Set(['ammo','health','scatter','carbine']))
-  for(const {x,z,floorY} of level.pickups)assert.equal(floorY,height(x,z))
+  assert.deepEqual(new Set(level.pickups.map(p=>p.type)),new Set(['ammo','health','scatter','carbine','sword','sledge','ak','deagle']))
+  assert.deepEqual(level.pickups,supplySites().map(p=>({...p,floorY:height(p.x,p.z)})))
   for(const [x,z] of [...targets,...level.spawnPoints]){
     assert.deepEqual(move(level,point(x,z),0,0,.454),point(x,z),'Blocked at '+[x,z])
   }
@@ -50,6 +51,20 @@ test('entries and supplies have clearance and leave concealed approaches',()=>{
     if(move(level,p.clone(),0,0,.3).distanceTo(p)>.001)continue
     const hidden=level.spawnPoints.filter(([u,v])=>Math.hypot(u-x,v-z)>13&&!visible(level,p,point(u,v)))
     assert.ok(hidden.length>=3,'Too few hidden entry points around '+[x,z])
+  }
+})
+
+test('new street cases face the approach and both portals reveal the vault case',()=>{
+  const entry=point(...level.spawn)
+  for(const type of ['sword','sledge','ak','deagle']){
+    const {x,z,floorY,heading}=level.pickups.find(p=>p.type===type)
+    assert.ok(Number.isFinite(heading))
+    const label=new Vector3(x,floorY+.14,z)
+    const approaches=type==='ak'?[point(18.25,-7.8),point(18.25,-18.6)]:
+      type==='deagle'?[entry,point(-3,17)]:[entry,point(0,0)]
+    for(const p of approaches)assert.ok(visible(level,p,label),type+' hidden at '+[p.x,p.z])
+    const pa=point(x,z)
+    assert.deepEqual(move(level,pa.clone(),0,0,.62),pa,type+' case intersects a wall')
   }
 })
 
@@ -94,6 +109,13 @@ test('native assembly keeps one anchored town and one lamp per location',t=>{
   assert.equal(writes[0].slice(0,32).filter((v,i)=>i%4===3&&v>0).length,level.lights.filter(l=>l.beam).length)
   assert.ok(writes[0].every(Number.isFinite))
   assert.ok(writes[0].slice(32,64).some((v,i)=>i%4===3&&v>0),'missing colored reflections')
+  const bulbs=level.lights.filter(l=>l.color===0xffc381)
+  assert.equal(bulbs.length,2)
+  for(const [i,bulb] of bulbs.entries()){
+    const base=96+4*i
+    assert.deepEqual([...writes[0].slice(base,base+3)],[bulb.x,bulb.y,bulb.z].map(Math.fround))
+    assert.ok(writes[0][base+3]>0)
+  }
   assert.equal(fields.length,1)
   const [{field,start,size}]=fields
   assert.deepEqual(start,[0,0,0])

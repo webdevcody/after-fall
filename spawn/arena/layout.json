@@ -162,6 +162,34 @@
       "z": -4.58,
       "type": "ammo",
       "floorY": 0
+    },
+    {
+      "x": -2.71,
+      "z": 18.62,
+      "type": "sword",
+      "heading": 0.61,
+      "floorY": 0
+    },
+    {
+      "x": -4.97,
+      "z": 0.72,
+      "type": "sledge",
+      "heading": 1.31,
+      "floorY": 0.128
+    },
+    {
+      "x": 18.26,
+      "z": -13.34,
+      "type": "ak",
+      "heading": -0.178,
+      "floorY": 0
+    },
+    {
+      "x": 1.79,
+      "z": 14.41,
+      "type": "deagle",
+      "heading": -0.28,
+      "floorY": 0
     }
   ],
   "obstacles": [
