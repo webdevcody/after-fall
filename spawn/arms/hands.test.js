@@ -42,7 +42,7 @@ async function fixture(){
   const camera={position:{x:1.15,y:1.57,z:22.82},rotation:{x:0,y:0}}
   const game={state,supplies:[pickup],camera,enemies:[]}
   const eye={camera:1.35}
-  const step=()=>{state.time+=1/60;device.adapter.hands(game,eye,1/60)}
+  const step=(dt=1/60)=>{state.time+=dt;device.adapter.hands(game,eye,dt)}
   return {actors,pickup,state,eye,step,camera,enemies:game.enemies,clear:()=>device.adapter.hands(null,eye,0)}
 }
 
@@ -97,6 +97,58 @@ for(const id of ['ak','carbine','scatter'])test('baked '+id+' stays vertical at 
       assert.ok(Math.abs(a.x/a.z+b.x/b.z)*180/slope<.01,'baked center drift')
       assert.ok(Math.abs(a.y/a.z-b.y/b.z)*360/slope<.01,'baked tilt')
     }
+  }
+  clear()
+})
+
+test('baked long silhouettes stay off the jacket and clear the near plane during buffered zoom',async()=>{
+  const {actors,state,eye,step,clear}=await fixture()
+  const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))
+  const sleeve=verticesOf('right')
+  const normal=new Vector3(1,-1.2,-.89).normalize(),v=new Vector3()
+  for(const id of ['ak','carbine','scatter']){
+    state.weapon=id
+    const base=poses[id]
+    const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
+    const undo=new Quaternion(...base.orientation).invert()
+    const local=p=>p.add(origin).applyQuaternion(undo)
+    // Match the diagonal separating plane in the Three.js camera test.
+    // Baked geometry includes the fitted hand, so use only the rear contour.
+    let limit=-Infinity
+    const rear=verticesOf(id).filter(point=>{
+      local(v.copy(point))
+      if(v.z<.1)return false
+      limit=Math.max(limit,v.dot(normal))
+      return true
+    })
+    assert.ok(rear.length>0)
+    let clearance=Infinity,nearest=Infinity
+    for(const lag of [.04,.085]){
+      for(let i=-24;i<48;i++){
+        state.aiming=i>=0
+        // The local pose reacts now. The scene camera receives its delayed
+        // 82 to 56 degree blend after the host interpolation interval.
+        const elapsed=Math.max(0,(i+1)/60-lag)
+        eye.camera=(56+26*Math.exp(-14*elapsed))*Math.PI/180
+        step()
+        if(i<0)continue
+        const held=[...actors].find(a=>a['hand'+id])
+        const arm=[...actors].find(a=>a.handright)
+        const matrix=modelMatrix(held),slope=Math.tan(eye.camera/2)
+        for(const point of rear){
+          v.copy(point).applyMatrix4(matrix)
+          const h=-v.z*slope
+          if(Math.abs(v.x)<h*2.4&&Math.abs(v.y)<h)nearest=Math.min(nearest,-v.z)
+        }
+        const relative=matrix.invert().multiply(modelMatrix(arm))
+        for(const point of sleeve){
+          local(v.copy(point).applyMatrix4(relative))
+          clearance=Math.min(clearance,normal.dot(v)-limit)
+        }
+      }
+    }
+    assert.ok(clearance>0&&Number.isFinite(clearance),id+' jacket clearance '+clearance)
+    assert.ok(nearest>.05&&Number.isFinite(nearest),id+' buffered near depth '+nearest)
   }
   clear()
 })
@@ -247,4 +299,88 @@ test('native hand props are exclusive through the whole loadout and clear on lea
   assert.equal(actors.size,0)
   clear()
   assert.equal(actors.size,0)
+})
+
+test('sword camera pieces clear the lens and the eastern wall on all three animations',async()=>{
+  const {camera,state,actors,eye,step,clear,enemies}=await fixture()
+  const geometry=Object.fromEntries(['sword','right','left','free'].map(id=>[id,verticesOf(id)]))
+  state.weapon='sword'
+  camera.rotation.y=-Math.PI/2
+  camera.position.z=-13.34
+  eye.camera=82*Math.PI/180
+  const q=new Vector3()
+  const slope=Math.tan(eye.camera/2)
+  for(const x of [18.3,20.0785]){
+    camera.position.x=x
+    for(let n=0;n<30;n++)step()
+    let nearest=Infinity,farthest=0
+    for(let combo=0;combo<3;combo++){
+      state.swingAt=state.time
+      for(let i=0;i<47;i++){
+        if(i===14&&combo!==1)state.hitAt=state.time+1/60
+        step()
+        const held=[...actors].find(a=>a.handsword)
+        for(const [id,points] of Object.entries(geometry)){
+          const actor=[...actors].find(a=>a['hand'+id])
+          assert.equal(actor.size[2],held.size[2])
+          const matrix=modelMatrix(actor)
+          for(const p of points){
+            q.copy(p).applyMatrix4(matrix)
+            const half=-q.z*slope
+            if(Math.abs(q.x)>half*2.4||Math.abs(q.y)>half)continue
+            nearest=Math.min(nearest,-q.z)
+            farthest=Math.max(farthest,-q.z)
+          }
+        }
+      }
+    }
+    assert.ok(Number.isFinite(nearest)&&nearest>.05,'near-plane cut at '+nearest)
+    if(x>20)assert.ok(farthest>0&&farthest<.22,'wall overlap at '+farthest)
+  }
+  camera.position.x=18.3
+  for(let n=0;n<45;n++)step()
+  const held=[...actors].find(a=>a.handsword)
+  const open=held.size[2]
+  enemies.push({x:18.84,z:camera.position.z,y:0,hp:10,scale:1})
+  for(let n=0;n<18;n++)step()
+  assert.ok(held.size[2]<open)
+  enemies[0].hp=0
+  for(let n=0;n<55;n++)step()
+  assert.equal(held.size[2],open)
+  state.grabbed=state.pinned=true
+  for(let n=0;n<9;n++)step()
+  assert.ok(!held.handsword&&held.handpush)
+  clear()
+})
+
+test('a sprint ending at the service wall cannot clip the moving sword on the contact frame',async()=>{
+  const points=verticesOf('sword')
+  const wall=20.2985,q=new Vector3()
+  for(const rate of [12,30,60,120]){
+    const {camera,state,actors,eye,step,clear}=await fixture()
+    const dt=1/rate
+    state.weapon='sword'
+    camera.rotation.y=-Math.PI/2
+    camera.position.z=-12.2
+    eye.camera=82*Math.PI/180
+    for(let arc=0;arc<3;arc++){
+      state.running=state.moving=true
+      camera.position.x=wall-.79
+      for(let i=0;i<Math.floor(rate*.4);i++)step(dt)
+      state.swingAt=state.time+dt
+      for(let frame=0;frame<=Math.ceil(rate*equipment.sword.cadence);frame++){
+        const gap=Math.min(.79,Math.max(.22,.22+(.25-frame*dt)*5.1))
+        camera.position.x=wall-gap
+        state.running=state.moving=gap>.22
+        step(dt)
+        assert.equal(state.pose.combo,arc)
+        if(gap>.45)continue
+        const matrix=modelMatrix([...actors].find(a=>a.handsword))
+        let far=0
+        for(const p of points)far=Math.max(far,-q.copy(p).applyMatrix4(matrix).z)
+        assert.ok(far<gap,rate+' Hz, arc '+arc+', frame '+frame+' crossed the wall by '+(far-gap))
+      }
+    }
+    clear()
+  }
 })

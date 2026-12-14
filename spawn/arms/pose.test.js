@@ -266,3 +266,37 @@ test('native painted pieces follow the palm and remain host-selected across miss
     assert.ok(f.insert&&!f.alternate&&distance(f,f.insert)<1e-7)
   }
 })
+
+test('three consecutive native sword contacts match the simulation on both misses and hits',()=>{
+  for(const rate of [12,24,30,60,120])for(const fold of [0,1]){
+    const s={...playerState(),...sample('sword'),hitAt:-100}
+    const input={fire:true,pressed:new Set()}
+    let starts=0,contacts=0,passes=0,cross=false
+    const actions=playerActions({state:s,input,
+      survivors:{attack(){
+        cross=true
+        if(++contacts!==2)s.hitAt=s.time
+      }},
+      emit(name){
+        if(name!=='swing')return
+        s.swingAt=s.time
+        if(++starts===3)input.fire=false
+      }
+    })
+    for(let i=0;i<rate*2.85;i++){
+      s.time+=1/rate
+      actions.update(1/rate)
+      const frame=pose(poses,s,1/rate,fold)
+      const point=palm(frame,0,.435,0)
+      const centered=Math.hypot(point.x,point.y)<1e-7
+      if(centered)passes++
+      if(cross){
+        assert.ok(centered,rate+' Hz missed center at '+contacts)
+        assert.equal(s.pose.combo,contacts-1)
+      }
+      cross=false
+    }
+    assert.deepEqual([starts,contacts,passes],[3,3,3])
+    assert.ok(Math.abs(s.swingSway)+s.swingDrive+s.swingImpact<1e-6)
+  }
+})

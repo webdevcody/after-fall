@@ -4,6 +4,20 @@ The checked-in GLBs and `poses.json` are a matched set. The Spawn packer reads t
 
 To review an art change, run `npm run dev` from the repository root and open `/spawn/arms/export.html` on that server. Download the 32 GLBs and `poses.json` to a scratch directory. Check that all 33 files arrived, since browsers can limit multiple downloads. Compare the changed meshes and their matching pose entries together. After copying the intended changes, run `npm run test:spawn` and `npm run spawn -- plan`.
 
+## Rebuilding the original artwork
+
+Each [prop module](../../shared/models/props/) draws the high-detail foreground and the miniature used in the arena. The standalone renderer builds them directly. The native exporter uses those same functions and bakes the miniatures’ painted colors to embedded PNG palettes.
+
+Some authored details are baked ahead of time. Each matching script in [tools/props](../../tools/props/) writes a compact `<id>.mesh.js` file. These are generated from local code with Blender 4.2.3 LTS. No source scene or external model download is needed.
+
+To rebuild a changed surface, run the corresponding script from the repository root, for example
+
+```sh
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/props/ak.py
+```
+
+Use your Blender executable path if it is not on PATH. Review that module before opening the exporter. Copy the affected `<id>.glb` and `<id>-world.glb` with just their two matching entries from `poses.json`. Retain all unchanged pose entries and attachments. The foreground pivot and orientation keep the animated hands and separate inserts registered across the two renderers. Run `npm test` to check the projections, exchange timing, geometry and pickup palettes.
+
 ## Comparing exports
 
 - Three.js encodes texture PNGs asynchronously. Completion order can change the order of embedded image buffers and their offsets. Compare each image through its glTF image reference. The same vertices and texture pixels can produce a different file hash.
