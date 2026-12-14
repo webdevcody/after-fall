@@ -20,6 +20,11 @@ const events = ['hurtAt', 'swingAt', 'weaponAt', 'shotAt', 'shoveAt', 'hitAt', '
   'pickupAt', 'growlAt', 'killAt', 'respawnAt']
 const flags = ['moving', 'running', 'grounded', 'aiming', 'crouching', 'grabbed', 'lowGrab', 'reloading',
   'flashlight', 'knifeHit', 'reducedMotion', 'pinned']
+// Keep the original twelve flags at their fixed offsets. The upper five
+// bits track per-item paint and are zero in snapshots from older rooms.
+// The entire 17-bit value is exactly representable in a Float32 channel.
+const paintShift = 12
+const paintMask = 31
 const inertia = ['x', 'y', 'z', 'roll', 'low', 'alert', 'activity']
 const infected = ['id', 'x', 'y', 'z', 'vx', 'vz', 'yaw', 'hp', 'phase', 'scale', 'speed',
   'impact', 'actionAt', 'attackAt', 'until', 'severed', 'severedAt', 'severedPart', 'crawlAt',
@@ -87,7 +92,7 @@ export function writeSeat(data, seat, id, game) {
   data[i++] = stockTypes.indexOf(s.promptType || '')
   for (const name of scalars) data[i++] = s[name] ?? 0
   for (const name of events) data[i++] = s[name] ?? -100
-  let mask = 0
+  let mask = (s.insertMask & paintMask) << paintShift
   for (let j = 0; j < flags.length; j++) if (s[flags[j]]) mask |= 1 << j
   data[i++] = mask
   for (const name of inertia) data[i++] = s.inertia?.[name] ?? 0
@@ -123,6 +128,7 @@ export function readSeat(data, seat, s) {
   for (const name of events) s[name] = data[i++]
   const mask = data[i++]
   for (let j = 0; j < flags.length; j++) s[flags[j]] = !!(mask & (1 << j))
+  s.insertMask = (mask >>> paintShift) & paintMask
   s.inertia ??= {}
   for (const name of inertia) s.inertia[name] = data[i++]
   s.selectedSlot = data[i++]

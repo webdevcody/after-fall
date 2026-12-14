@@ -13,6 +13,7 @@ const allowed = [
   /^spawn\/allies\/responder\.glb$/,
   /^spawn\/arena\/town\.glb$/,
   /^spawn\/arms\/(?:free|shove|cradle|support|left|right|(?:pistol|knife|carbine|scatter|sword|sledge|ak|deagle)(?:-world)?)\.glb$/,
+  /^spawn\/arms\/(?:pistol|scatter|carbine|ak|deagle)-insert(?:-alt)?\.glb$/,
   /^spawn\/audio\/[a-z]+\.mp3$/,
   /^(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb$/
 ]

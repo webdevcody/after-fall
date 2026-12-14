@@ -32,8 +32,15 @@ test('build is deterministic, references exactly the shipped media, and contains
   assert.ok(mediaPaths.has('spawn/allies/responder.glb'))
   assert.ok(mediaPaths.has('spawn/arms/cradle.glb'))
   assert.ok(first.files.has('hold-motion.js'))
-  for (const cue of ['scrabble', 'perch', 'pounce', 'slam']) {
-    assert.ok(mediaPaths.has('spawn/audio/' + cue + '.mp3'), 'Missing leaper cue ' + cue)
+  assert.ok(first.files.has('reload-motion.js'))
+  const inserts = [...mediaPaths].filter(path => path.includes('-insert')).sort()
+  const expectedInserts = Object.entries(equipment)
+    .filter(([, item]) => item.reload > 0)
+    .flatMap(([name]) => ['', '-alt'].map(suffix => 'spawn/arms/' + name + '-insert' + suffix + '.glb'))
+  assert.deepEqual(inserts, expectedInserts.sort())
+  await assert.rejects(media('spawn/arms/knife-insert.glb'), /Unrecognized/)
+  for (const cue of ['scrabble', 'perch', 'pounce', 'slam', 'reload', 'draw', 'latch', 'rack']) {
+    assert.ok(mediaPaths.has('spawn/audio/' + cue + '.mp3'), 'Missing presentation cue ' + cue)
   }
   assert.equal((await media('public/interface/barlow-condensed-600.woff2')).mime, 'font/woff2')
   await assert.rejects(media('public/interface/afterfall.svg'), /Unrecognized/)

@@ -70,24 +70,25 @@ function modelMatrix({rotation:r,at,size}){
     .scale(new Vector3().setScalar(size[2])).setPosition(at.x,at.y,at.z)
 }
 
-test('baked carbine contour and ring share a vertical screen center through repeated focus',async()=>{
+for(const id of ['ak','carbine','scatter'])test('baked '+id+' stays vertical at screen center through repeated focus',async()=>{
   const {actors,state,eye,step,clear}=await fixture()
-  const base=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url))).carbine
+  const base=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))[id]
   const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
   const undo=new Quaternion(...base.orientation).invert()
-  const sections=[.1283,.1597,.1819,.2126,.2256,.2443,.2672].map(z=>({z,points:[]}))
-  for(const point of verticesOf('carbine')){
+  const contour=id==='carbine'?[.1283,.1597,.1819]:[.1242,.1449,.1829]
+  const sections=[...contour,.2126,.2256,.2443,.2672].map(z=>({z,points:[]}))
+  for(const point of verticesOf(id)){
     const local=point.clone().add(origin).applyQuaternion(undo)
     for(const section of sections)if(Math.abs(section.z-local.z)<1e-6)section.points.push(point)
   }
-  state.weapon='carbine'
+  state.weapon=id
   for(let i=0;i<180;i++){
     state.moving=i>20
     state.aiming=i<70||i>=110
     eye.camera=(state.aiming?56:82)*Math.PI/180
     step()
     if(i!==66&&i!==174)continue
-    const item=[...actors].find(a=>a.handcarbine)
+    const item=[...actors].find(a=>a['hand'+id])
     const matrix=modelMatrix(item),slope=Math.tan(eye.camera/2)
     for(const {points} of sections){
       assert.ok(points.length>=20)

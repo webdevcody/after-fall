@@ -1,19 +1,14 @@
 import {between} from './mixer.js'
-import {cueGain, pickupCue, equipmentPitch} from '../../shared/cues.js'
-
-// Match the three accents in each first-person animation.
-const reloads = {
-  pistol:  {time:[.28,1.02,1.37], rate:1},
-  scatter: {time:[.36,1.28,1.76], rate:.78},
-  carbine: {time:[.31,1.13,1.55], rate:1.14},
-  ak:      {time:[.28,1.09,1.51], rate:.93},
-  deagle:  {time:[.33,1.23,1.61], rate:.84}
-}
-const cues = ['draw','latch','rack']
+import {cueGain, pickupCue, equipmentPitch, reloadFoley} from '../../shared/cues.js'
 
 export function playerSounds(mixer) {
   const {play,stop} = mixer
-  let reload, elapsed, index, swap, breath = 0, held = false
+  let reload, elapsed, swap, breath = 0, held = false
+
+  function stopReload() {
+    if (reload) stop('reload')
+    reload = null
+  }
 
   function pickup(type) {
     // Picking up equipment can also equip it on the same tick. Keep the
@@ -61,16 +56,16 @@ export function playerSounds(mixer) {
         break
       case 'empty': play('empty', .49); break
       case 'reload':
-        reload = reloads[data.weapon]
-        elapsed = index = 0
-        play('cloth', .24, {group:'reload'})
+        if (reload) break
+        reload = reloadFoley(data.weapon, data.duration)
+        elapsed = -1
+        if (reload) play('cloth', .24, {take:0, group:'reload'})
         break
+      case 'start':
       case 'reloadCancel':
-        stop('reload')
-        reload = null
-        break
-      case 'reloadEnd': reload = null; break
+      case 'reloadEnd': stopReload(); break
       case 'weapon':
+        stopReload()
         swap = data.weapon
         break
       case 'flashlight': play('light', .79, {take:data.on ? 0 : 1}); break
@@ -84,6 +79,7 @@ export function playerSounds(mixer) {
         play(780, .37, {q:.8, to:160, delay:.06, attack:.093, duration:.29})
         break
       case 'grab':
+        stopReload()
         stop('swing')
         held = true
         play('cloth', .47, {rate:.81, group:'struggle', bed:true})
@@ -115,11 +111,10 @@ export function playerSounds(mixer) {
       swap = null
     }
     if (reload) {
-      elapsed += dt
-      if (elapsed >= reload.time[index]) {
-        if (!muted) play(cues[index], .5, {pan:.14, rate:reload.rate, group:'reload'})
-        if (++index === cues.length) reload = null
-      }
+      // The dispatch frame is frame zero in the first-person animation.
+      elapsed = elapsed < 0 ? 0 : elapsed + dt
+      const name = reload.next(elapsed)
+      if (name && !muted) play(name, .5, {take:0, pan:.14, rate:reload.rate, group:'reload'})
     }
     if (held && !muted && (breath -= dt) <= 0) gasp()
   }
@@ -130,7 +125,7 @@ export function playerSounds(mixer) {
     held = paused && pinned
     if (held) breath = 0
     swap = null
-    if (!paused) reload = null
+    if (!paused) stopReload()
   }
   return {event, update, reset}
 }

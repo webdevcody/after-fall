@@ -1,5 +1,6 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
-import {bracePose,cradlePose,cradleWrist,cupped} from '../../shared/hold-motion.js'
+import {bracePose,supportingPose,cradleWrist,cupped} from '../../shared/hold-motion.js'
+import {exchange,insertBits} from '../../shared/reload-motion.js'
 import {meleePose} from '../../shared/knife-motion.js'
 
 // Native Spawn attachments have a bottom-center anchor. The baked palm
@@ -56,21 +57,22 @@ function sleeve(id,poses,focus,wrist,elbow){
   return piece
 }
 
-function supportHand(result,poses,center,rotation,id,u){
-  const press=ease(u,.05,.17)-ease(u,.68,.83)
+function insert(result,poses,center,rotation,id,point,alternate){
+  if(!point.visible)return
+  const key=id+'-insert'+(alternate?'-alt':'')
+  const target=localPoint(center,rotation,point.x*.01,(point.y-6.89)*.01,point.z*.01)
+  const local=product(turn(0,0,point.roll),product(turn(0,point.pitch,0),turn(point.yaw,0,0)))
+  const frame=attach(key,poses[key],[0,0,0],target,product(rotation,local))
+  frame.focus=result.focus
+  result[alternate?'alternate':'insert']=frame
+}
+
+function supportHand(result,poses,center,rotation,id,handPose){
   const long=cupped(id)
-  let offset,angle
-  if(id==='pistol'||id==='deagle'){
-    const release=ease(u,.11,.36)-ease(u,.48,.619)
-    const reach=release*sin(9.4*u-.75)
-    offset=[-.0155+press*.0084-reach*.03,-.0113-press*.079-release*.26,-.0119+press*.0137+release*.031]
-    const bend=turn(0,.04+press*.19,0)
-    angle=product(bend,turn(-.07+reach*.51,0,-.07+press*.11))
-  }else{
-    const f=cradlePose(id,u)
-    offset=[f.x*.01,f.y*.01,f.z*.01]
-    angle=product(turn(0,0,f.roll),product(turn(0,f.pitch,0),turn(f.yaw,0,0)))
-  }
+  const f=supportingPose(id,handPose)
+  const offset=[f.x*.01,f.y*.01,f.z*.01]
+  const angle=long?product(turn(0,0,f.roll),product(turn(0,f.pitch,0),turn(f.yaw,0,0))):
+    product(turn(0,f.pitch,0),turn(f.yaw,0,f.roll))
   const hand=localPoint(center,rotation,offset[0],offset[1]-.0689,offset[2])
   const grip=product(rotation,angle)
   const key=long?'cradle':'support'
@@ -121,6 +123,9 @@ export function pose(poses,s,dt){
   s.swingSway=s.swingDrive=s.swingImpact=0
   if(s.pinned&&last.pinAt==null)last.pinAt=t
   if(!s.pinned&&guard===0)last.pinAt=null
+  // The host toggles this bit on completion only. The current finish is
+  // stable across missed snapshots, pauses and pickup count changes.
+  const alternate=!!(s.insertMask&insertBits[id])
   if(guard>.45&&poses.shove){
     const extend=ease(shove,.02,.147)-ease(shove,.19,.345)
     const pull=1-extend
@@ -186,25 +191,26 @@ export function pose(poses,s,dt){
   const target=[(hip+.0863*low+.0162*run)*sway+dx,
     mix(short?-.0948:-.1157,-height,aim)+dy-.0427*run*sway-low*(short?.2918:.2987),
     mix(short?-.5013:-.474,short?-.426:-.458,aim)+(.028*run+inertia.z*.01)*sway+.052*low]
-  const restRoll=id==='carbine'?0:short?-.074:-.112
+  const restRoll=short?-.074:0
   const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
     mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
-  const rest=product(orientation,inverse(base.orientation))
   const shot=(s.shotAt??-100)<(s.weaponAt??-100)?1:t-(s.shotAt??-100)
   const age=Math.max(0,shot)*(wide?.64:broad?.78:wood?1.66:short?1:2.12)
   const kick=sin(age*22)*exp(-age*14)*(1-ease(age,.11,.23))*(wide?2.74:broad?2.99:wood?1.43:short?2.27:1)
-  const u=s.reloading?unit((t-(s.reloadAt??-100))/(s.reloadDuration||1.65)):1
-  const tilt=ease(u,0,.235)-ease(u,.79,1)
-  const release=sin(PI*ease(u,.13,.63))
-  const pulse=exp(-((u-(wood?.589:.632))**2)*1250)
-  const returnBeat=sin((u-.76)*29)*sin(PI*ease(u,.76,.97))
-  target[0]-=.055*tilt+.014*release
-  target[1]+=.055*tilt-.034*release+.007*pulse-.73*drop
-  // Keep the centered lower silhouette outside the lens during recovery.
-  target[2]+=.042*kick+(id==='carbine'?.042:.061)*tilt
-  const action=turn(.28*tilt-.12*release,(short?.2:.14)*kick-.36*drop+.053*pulse-.12*returnBeat,
-    (wide?.46:broad?.43:short?.54:-.44)*tilt+.15*release+.09*returnBeat)
-  const result=attach(id,base,anchor,target,product(action,rest))
-  supportHand(result,poses,target,product(action,orientation),id,u)
+  const u=s.reloading?unit((t-(s.reloadAt??-100))/(s.reloadDuration||1.65)):0
+  const swapPose=exchange(id,u,last.exchange??={})
+  const a=swapPose.body
+  target[0]+=a.x*.01
+  target[1]+=a.y*.01-.73*drop
+  target[2]+=.042*kick+a.z*.01
+  const action=turn(a.yaw,a.pitch+(short?.2:.14)*kick-.36*drop,a.roll)
+  const rotation=product(action,orientation)
+  const result=attach(id,base,anchor,target,product(rotation,inverse(base.orientation)))
+  // Make room for both broad shapes during the middle of the action
+  // even when lowered at a wall. The return remains below the near plane.
+  result.tuckDepth=wide?.22-.012*(ease(u,.19,.38)-ease(u,.48,.65)):.237
+  supportHand(result,poses,target,rotation,id,swapPose.hand)
+  insert(result,poses,target,rotation,id,swapPose.old,alternate)
+  insert(result,poses,target,rotation,id,swapPose.fresh,!alternate)
   return result
 }

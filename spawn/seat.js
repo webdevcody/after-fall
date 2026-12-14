@@ -7,6 +7,7 @@ import { move } from '../shared/navigation.js'
 import { pursuit } from '../shared/pursuit.js'
 import { cameraEye, carriage, collapse, focusPitch } from '../shared/motion.js'
 import { handMotion } from '../shared/hand-motion.js'
+import { insertBits } from '../shared/reload-motion.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
 const keys = {
@@ -52,6 +53,9 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     if (name === 'shot') { s.shotAt = s.time; emit(s.weapon, feet, id) }
     if (name === 'swing') { s.swingAt = s.time; s.knifeHit = false; emit(s.weapon, feet, id) }
     if (name === 'weapon') s.weaponAt = s.time
+    // Only the referee knows whether a swap finished between snapshots.
+    // Pickups and interrupted actions leave the last paint scheme intact.
+    if (name === 'reloadEnd') s.insertMask ^= insertBits[data.weapon]
     if (name === 'reload') {
       s.reloadAt = s.time
       s.reloadDuration = data.duration
@@ -71,7 +75,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
       hitAt: -100, hurtAt: -100, shotAt: -100, swingAt: -100, reloadAt: -100, pickupAt: -100, pickupType: '', promptType: '',
       weaponAt: -100, shoveAt: -100, growlAt: -100, growlId: 0, killAt: -100, deathAt: -100,
       respawnAt: respawn ? time : -100, respawnIn: 0, lowGrab: false, pinned: false, knifeHit: false,
-      reloadDuration: 0, eye: 1.57, pose: {}, roll: 0, deathElapsed: 0,
+      reloadDuration: 0, insertMask: 0, eye: 1.57, pose: {}, roll: 0, deathElapsed: 0,
       coop: true, maxPlayers: 4, teamActive: 0, teamSize: 0, teamWave: 0, teamKills: 0,
       kills: respawn ? s.kills : 0, inertia: null
     })

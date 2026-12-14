@@ -107,11 +107,12 @@ for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects 
   }
 })
 
-test('the whole carbine silhouette centers under the ring after raising and returning from motion',t=>{
-  const {state,camera,eye,frame,model}=fixture(t,'carbine')
+for(const id of ['ak','carbine','scatter'])test(id+' centers its whole silhouette after raising and returning from motion',t=>{
+  const {state,camera,eye,frame,model}=fixture(t,id)
   // Sample the rendered shape itself, from the narrow section to the
   // broad lower edge. A centered ring alone can mask a skewed foreground.
-  const sections=[12.83,15.97,18.19,21.26,22.56,24.43,26.72].map(z=>{
+  const contour=id==='carbine'?[12.83,15.97,18.19]:[12.42,14.49,18.29]
+  const sections=[...contour,21.26,22.56,24.43,26.72].map(z=>{
     const box=new T.Box3()
     for(const mesh of model.children){
       const p=mesh.geometry?.attributes.position
@@ -179,7 +180,11 @@ for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs j
   const previous=rest.clone()
   const duration=equipment[id].reload
   let excursion=0
-  for(let i=0;i<=240;i++){
+  // Sample the much longer contact arc four times more densely so
+  // the glove cannot jump between frames, even below the screen edge.
+  const velocity=new T.Vector3(),delta=new T.Vector3()
+  for(let n=0;n<=240*4;n++){
+    const i=n/4
     camera.aspect=i<90?16/9:i<180?2/3:21/9
     camera.rotation.set(.56*Math.sin(i*.1),-.034*i,.077*Math.cos(i*.15),'YXZ')
     state.aiming=i<29||i>204
@@ -188,7 +193,7 @@ for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs j
     if(i===30)vm.event('shot',{weapon:id})
     if(i===60)vm.event('reload',{duration})
     if(i===210)vm.event('reloadEnd')
-    vm.update(duration/144)
+    vm.update(duration/576)
     vm.render()
     assert.ok(left.visible&&right.visible&&!object('Support glove').visible&&!object('Grip hand').visible)
     for(const [hand,point,sleeve] of cuffs){
@@ -197,7 +202,10 @@ for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs j
       assert.ok(wrist.distanceTo(cuff)<1e-8,'visible wrist separated on frame '+i)
     }
     if(i<=60||i>=204)assert.ok(rest.distanceTo(left.position)<1e-8)
-    assert.ok(previous.distanceTo(left.position)<1,'hand skipped a frame at '+i)
+    delta.subVectors(left.position,previous)
+    assert.ok(delta.length()<.75,'hand skipped a frame at '+i)
+    assert.ok(delta.distanceTo(velocity)<.043,'hand velocity jumped at '+i)
+    velocity.copy(delta)
     excursion=Math.max(excursion,rest.distanceTo(left.position))
     previous.copy(left.position)
   }
@@ -331,4 +339,59 @@ test('the heavy head stays clear of the center at rest and within the frame whil
       assert.ok(top.y<.98,'windup edge '+top.y)
     }
   }
+})
+
+for(const id of ['ak','carbine','scatter','pistol','deagle'])test(id+' shows two separate solids, an empty seat and a persistent replacement',t=>{
+  const {state,vm,overlay,eye}=fixture(t,id)
+  const old=overlay.getObjectByName(id+'-insert')
+  const fresh=overlay.getObjectByName(id+'-insert-alt')
+  const palm=overlay.getObjectByName(id==='pistol'||id==='deagle'?'Support glove':'Cupped glove')
+  assert.notEqual(old.children[0].geometry,fresh.children[0].geometry)
+  const seat=old.position.clone()
+  const duration=equipment[id].reload
+  const frame=dt=>{vm.update(dt);vm.render()}
+  const enter=()=>{
+    state.reloading=true
+    vm.event('reload',{weapon:id,duration})
+    frame(.001)
+  }
+  assert.ok(old.visible&&!fresh.visible)
+  enter()
+  frame(duration*.21)
+  assert.ok(old.position.distanceTo(seat)>0)
+  assert.ok(old.position.distanceTo(palm.position)<3.5)
+  frame(duration*.10)
+  assert.ok(old.visible&&!fresh.visible&&old.position.distanceTo(seat)>14)
+  frame(duration*.095)
+  assert.ok(old.visible&&fresh.visible)
+  const screen=p=>p.getWorldPosition(new T.Vector3()).project(eye)
+  const a=screen(old),b=screen(fresh)
+  for(const p of [a,b])assert.ok(Math.abs(p.x)<1&&Math.abs(p.y)<1,'shape outside player view')
+  assert.ok(a.x+.16<b.x,'the two painted shapes should separate visibly')
+  assert.ok(fresh.position.distanceTo(seat)>10&&old.position.distanceTo(seat)>20)
+  assert.ok(fresh.position.distanceTo(palm.position)<3.5,'incoming shape separated from the glove')
+  frame(duration*.31)
+  assert.ok(!old.visible&&fresh.visible&&fresh.position.distanceTo(seat)<1e-6)
+  state.reloading=false
+  vm.event('reloadEnd',{weapon:id})
+  frame(.08)
+  assert.ok(!old.visible&&fresh.visible&&fresh.position.distanceTo(seat)<1e-6)
+  enter()
+  frame(duration*.42)
+  assert.ok(old.visible&&fresh.visible&&screen(fresh).x<screen(old).x,'roles did not reverse')
+  state.reloading=false
+  vm.event('reloadCancel')
+  frame(.02)
+  assert.ok(!old.visible&&fresh.visible&&fresh.position.distanceTo(seat)<1e-6)
+  enter()
+  frame(duration*.42)
+  state.pinned=state.grabbed=true
+  state.reloading=false
+  vm.event('grab')
+  frame(.14)
+  assert.ok(!old.visible&&!fresh.visible,'loose shapes remained during a pin')
+  state.pinned=state.grabbed=false
+  vm.event('start')
+  frame(.42)
+  assert.ok(old.visible&&!fresh.visible&&old.position.distanceTo(seat)<1e-6)
 })

@@ -11,6 +11,11 @@ the game's synthesized cues rendered to 32 kHz mono, 96 kbit/s MP3. Its 20-secon
 ambient loop has a two-second equal-power crossfade. The published recording
 credits and license links are also available in `public/THIRD-PARTY.txt`.
 
+The native `reload`, `draw`, `latch` and `rack` files are the first takes of
+`cloth`, `draw`, `latch` and `rack` from [foley.json](foley.json) respectively.
+Both versions [align the recorded peaks](../../shared/cues.js) with the
+[animation markers](../../shared/reload-motion.js) in game time.
+
 ## Field recordings
 
 - Rain on leaves by [yaya-dc](https://freesound.org/people/yaya-dc/sounds/667775/), wind in oak leaves by [kvgarlic](https://freesound.org/people/kvgarlic/sounds/435206/) and distant thunder by [TRP](https://freesound.org/people/TRP/sounds/574391/).

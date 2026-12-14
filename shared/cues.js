@@ -1,3 +1,5 @@
+import {reloadCues} from './reload-motion.js'
+
 // Both audio adapters use the same relative levels. The hit sounds add to
 // the quieter existing contact layer, never to a missed swing.
 export const cueGain = {
@@ -18,6 +20,28 @@ export function equipmentPitch(type) {
 }
 
 export const impactCue = {sword:'swordhit', sledge:'sledgehit'}
+
+// The first takes in foley.json and their Spawn excerpts have these delays
+// to the strongest transient. Account for pitch before matching the picture.
+const reloadPitch = {pistol:1, scatter:.78, carbine:1.14, ak:.93, deagle:.84}
+const accents = ['draw', 'latch', 'rack']
+const peaks = [.0225, .1225, .0475]
+
+export function reloadFoley(weapon, duration) {
+  const beats = reloadCues[weapon]
+  if (!beats || !(duration > 0)) return
+  const rate = reloadPitch[weapon]
+  const starts = beats.map((beat, i) => duration * beat - peaks[i] / rate)
+  let index = 0
+  function next(elapsed) {
+    // Consume each crossing once. Never play a backlog after a stalled frame.
+    while (index < starts.length && elapsed >= starts[index]) {
+      const i = index++
+      if (elapsed - starts[i] < .12) return accents[i]
+    }
+  }
+  return {rate, next}
+}
 
 // One directional leaper sound at a time. The rooftop warning must win
 // over an incidental scuff even if a second actor is closer to the player.

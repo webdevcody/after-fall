@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { physicalCues, sampleRate } from './physical.js'
 import { gearCues } from './gear.js'
 import { cueGain } from '../../shared/cues.js'
+import { playerSounds } from './actions.js'
+import { equipment } from '../../shared/campaign.js'
+import { reloadCues } from '../../shared/reload-motion.js'
 
 test('original heartbeat and swipe have bounded levels, silent edges and reproducible renders', () => {
   const cues = physicalCues()
@@ -57,4 +60,55 @@ test('the rooftop warning precedes take-off and ends before the separate impact'
   assert.ok(level(call,.76,1.09) > .11)
   assert.ok(call.length/sampleRate < 1.74)
   assert.ok(cues.slam().length/sampleRate/.78 < .98)
+})
+
+function recordReload(weapon) {
+  let frame = 0, stops = 0
+  const clips = []
+  const sounds = playerSounds({
+    play(name, volume, options = {}) {
+      if (options.group === 'reload') clips.push({name, time:frame/60, ...options})
+    },
+    stop(group) { if (group === 'reload') stops++ }
+  })
+  const data = {weapon, duration:equipment[weapon].reload}
+  const tick = (count, muted = false) => {
+    for (let i = 0; i < count; i++, frame++) sounds.update(1/60, muted)
+  }
+  sounds.event('reload', data)
+  return {sounds, data, tick, clips, stopped:() => stops}
+}
+
+test('recorded accents match all five animations within one frame, including the pitch adjustment', () => {
+  const peaks = {draw:.0225, latch:.1225, rack:.0475}
+  for (const [weapon, stats] of Object.entries(equipment)) {
+    if (!stats.reload) continue
+    const {sounds, data, tick, clips} = recordReload(weapon)
+    tick(18)
+    sounds.event('reload', data)
+    sounds.reset(true)
+    tick(Math.floor(stats.reload * 60) - 18)
+    assert.deepEqual(clips.map(c => c.name), ['cloth', 'draw', 'latch', 'rack'])
+    assert.ok(clips.every(c => c.take === 0))
+    for (const [i, clip] of clips.slice(1).entries()) {
+      const peak = clip.time + peaks[clip.name] / clip.rate
+      assert.ok(Math.abs(peak - stats.reload * reloadCues[weapon][i]) < 1/60, weapon)
+    }
+  }
+})
+
+test('muted and interrupted animations cannot leak old Foley into another action', () => {
+  for (const event of ['reloadCancel', 'reloadEnd', 'weapon', 'grab', 'start', 'death']) {
+    const {sounds, tick, clips, stopped} = recordReload('pistol')
+    tick(20)
+    if (event === 'death') sounds.reset(false)
+    else sounds.event(event, {weapon:'knife'})
+    tick(120)
+    assert.equal(stopped(), 1)
+    assert.deepEqual(clips.map(c => c.name), ['cloth', 'draw'], event)
+  }
+  const {tick, clips} = recordReload('pistol')
+  tick(72, true)
+  tick(30)
+  assert.deepEqual(clips.map(c => c.name), ['cloth', 'rack'])
 })

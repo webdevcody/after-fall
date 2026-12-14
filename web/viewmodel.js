@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { inventoryMaterials, glove, cradleGlove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
-import { arenaModel } from '../shared/models/arena-models.js'
-import { bracePose, cradlePose, cradleWrist } from '../shared/hold-motion.js'
+import { exchange, reloadCues } from '../shared/reload-motion.js'
+import { arenaModel, insertModel } from '../shared/models/arena-models.js'
+import { bracePose, supportingPose, cradleWrist } from '../shared/hold-motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
@@ -305,6 +306,19 @@ export function createViewmodel(ctx) {
   const flash=burstSprite(),halo=burstSprite(true)
   const smoke=wake(scene,seededRandom(718))
   const motion=handMotion(ctx)
+  const inserts={},selected={},swap={},tilt=new T.Quaternion(),angles=new T.Euler()
+  let changing=null
+  for(const id of Object.keys(reloadCues)){
+    const pair=inserts[id]=[insertModel(id),insertModel(id,true)]
+    selected[id]=0
+    rig.add(...pair)
+  }
+  function showInsert(node,point,visible){
+    node.visible=visible&&point.visible
+    if(!node.visible)return
+    node.position.set(point.x,point.y,point.z)
+    node.rotation.set(point.pitch,point.yaw,point.roll,'ZXY')
+  }
   const items={pistol:gun,deagle}
   for(const [id,item] of Object.entries({...handTools,...extras}))items[id]=item.model
   rig.add(right,support,cradle,fitted,flash,halo,...Object.values(items))
@@ -342,14 +356,21 @@ export function createViewmodel(ctx) {
         kick=.14
         break
       case 'reload':
+        changing=data.weapon||state.weapon
         reload=-1
         reloadTime=data.duration||1.65
         break
       case 'reloadEnd':
+        if(changing&&changing===state.weapon)selected[changing]^=1
+        changing=null
+        reload=1
+        break
       case 'reloadCancel':
+        changing=null
         reload=1
         break
       case 'grab':
+        changing=null
         pinned=!!state.pinned
         pinAge=0
         contact=landed=false
@@ -360,6 +381,7 @@ export function createViewmodel(ctx) {
         shove=0
         break
       case 'weapon':
+        changing=null
         lastSlash=-10
         contact=landed=false
         holster=0
@@ -378,6 +400,8 @@ export function createViewmodel(ctx) {
       case 'hurt': stumble=0; break
       case 'land': landing=0; break
       case 'start':
+        changing=null
+        for(const id in selected)selected[id]=0
         equip=state.weapon
         guard=0
         for(const item of Object.values(handTools))item.blood=0
@@ -471,6 +495,7 @@ export function createViewmodel(ctx) {
     m.glow.color.setScalar(.55+.23*aim+.13*flashStrength)
 
     for(const id in items)items[id].visible=id===equip&&!palms
+    for(const id in inserts)if(id!==equip)inserts[id][0].visible=inserts[id][1].visible=false
     free.visible=melee&&!heavy&&!palms
     support.visible=(!melee||heavy)&&!extra&&!palms
     cradle.visible=!!extra&&!palms
@@ -480,13 +505,12 @@ export function createViewmodel(ctx) {
     if (!melee) {
       state.swingSway=state.swingDrive=state.swingImpact=0
       right.rotation.y=0
-      const u=reload
-      const tilt=smoothstep(u,0,.235)-smoothstep(u,.79,1)
-      const loose=smoothstep(u,.11,.36)-smoothstep(u,.48,.619)
-      const tuck=sin(Math.PI*smoothstep(u,.13,.676))
-      const reach=loose*sin(9.4*u-.75)
-      const seat=Math.exp(-((u-(wood?.589:.632))**2)*1250)
-      const flick=sin((u-.76)*29)*sin(Math.PI*smoothstep(u,.76,.97))
+      const exchanging=changing===equip
+      const pose=exchange(equip,exchanging?reload:0,swap)
+      const body=pose.body
+      const pair=inserts[equip],index=selected[equip]
+      showInsert(pair[index],pose.old,!palms)
+      showInsert(pair[1-index],pose.fresh,!palms)
       const offset=extra?extra.markerHeight-shellY:markerOffset
       const baseX=(extra?14.34:9.38)-inertia.alert*2.7
       const baseY=extra?-11.57:-9.48
@@ -497,27 +521,25 @@ export function createViewmodel(ctx) {
         lerp(extra?-47.4:-50.13,extra?-45.8:-42.6,aim)+(sprint*2.8+dip*1.19+air*.72+hit*2+inertia.z)*sway
           +low*5.2+collect*.81)
       rig.rotation.order='YXZ'
-      const restRoll=quick?0:extra?-.112:-.074
+      const restRoll=extra?0:-.074
       frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
-      // Play deliberate departures from the resting pose after alignment.
-      rig.position.x+=recoil*shotSign*.66-tilt*(extra?6.24:3.94)-tuck*1.12
-      rig.position.y+=tilt*(extra?5.68:8.35)-tuck*1.63-lower+seat*.85+flick*.91
-      rig.position.z+=recoil*(extra?5.12:3.1)+tilt*(extra?4.86:8.7)+tuck*.78
-      rig.rotation.set(
-        rig.rotation.x+recoil*(extra?.17:.24)-drop*.58+seat*.072-flick*(extra?.083:.19),
-        rig.rotation.y+tilt*(extra?.41:.66)+recoil*.068*shotSign-tuck*.098,
-        rig.rotation.z+tilt*(wide?.59:wood?-.49:quick?-.53:broad?.61:.76)+flick*.12+.11*drop-tuck*.14,'YXZ')
-      // Three animation beats share timing with the audio.
-      const release=smoothstep(u,.05,.17)-smoothstep(u,.68,.83)
-      if(extra){
-        const grip=cradlePose(equip,u,resting)
-        cradle.position.set(grip.x,grip.y,grip.z)
-        cradle.rotation.set(grip.pitch,grip.yaw,grip.roll,'ZXY')
-      }else{
-        support.position.set(-1.55+release*.84-reach*3,-1.13-release*7.9-loose*26,
-          -1.19+release*1.37+loose*3.1)
-        support.rotation.set(.04+release*.19,-.07+reach*.51,-.07+release*.11,'XYZ')
+      rig.position.x+=recoil*shotSign*.66
+      rig.position.y-=lower
+      rig.position.z+=recoil*(extra?5.12:3.1)
+      rig.rotation.set(rig.rotation.x+recoil*(extra?.17:.24)-drop*.58,
+        rig.rotation.y+recoil*.068*shotSign,rig.rotation.z+.11*drop,'YXZ')
+      // Rotate about the same visible pivot as the baked native pose.
+      // The insert, palm and glove share the full moving transform.
+      if(exchanging){
+        rig.position.add(scratch.set(0,shellY,0).applyQuaternion(rig.quaternion))
+        rig.quaternion.premultiply(tilt.setFromEuler(angles.set(body.pitch,body.yaw,body.roll,'YXZ')))
+        rig.position.sub(scratch.set(0,shellY,0).applyQuaternion(rig.quaternion))
+        rig.position.add(scratch.set(body.x,body.y,body.z))
       }
+      const grip=supportingPose(equip,pose.hand,resting)
+      const hand=extra?cradle:support
+      hand.position.set(grip.x,grip.y,grip.z)
+      hand.rotation.set(grip.pitch,grip.yaw,grip.roll,extra?'ZXY':'XYZ')
     } else {
       const pose=meleePose(equip,swing*equipment[equip].cadence,combo,landed,actionPose)
       const {right:r,left:l,drive,impact}=pose
