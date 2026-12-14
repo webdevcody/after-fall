@@ -1,36 +1,26 @@
 import {between} from './mixer.js'
+import {cueGain, pickupCue, equipmentPitch} from '../../shared/cues.js'
 
 // Match the three accents in each first-person animation.
 const reloads = {
   pistol:  {time:[.28,1.02,1.37], rate:1},
   scatter: {time:[.36,1.28,1.76], rate:.78},
-  carbine: {time:[.31,1.13,1.55], rate:1.14}
+  carbine: {time:[.31,1.13,1.55], rate:1.14},
+  ak:      {time:[.28,1.09,1.51], rate:.93},
+  deagle:  {time:[.33,1.23,1.61], rate:.84}
 }
 const cues = ['draw','latch','rack']
 
-// Bright ascending intervals signal a pickup even when the HUD is hidden.
-const chimes = {
-  health:  [392,494,659],
-  ammo:    [587,784],
-  scatter: [196,294,392,587],
-  carbine: [294,440,587,880]
-}
-
 export function playerSounds(mixer) {
   const {play,stop} = mixer
-  let reload, elapsed, index, breath = 0, held = false
+  let reload, elapsed, index, swap, breath = 0, held = false
 
   function pickup(type) {
-    const tones = chimes[type]
-    if (!tones) return
-    if (type === 'ammo') play('latch', .34)
-    if (type === 'health') play('cloth', .31)
-    for (const [i, note] of tones.entries()) {
-      const top = i === tones.length-1
-      const opts = {duration:top ? .63 : .24, delay:.035 + i*.069, pan:i%2 ? .13 : -.13, attack:.007}
-      play(note, top ? .064 : .049, {...opts, wave:'triangle'})
-      play(note*2.01, .014, opts)
-    }
+    // Picking up equipment can also equip it on the same tick. Keep the
+    // bright acquisition cue distinct from the sound of switching slots.
+    swap = null
+    const name = pickupCue(type)
+    play(name, cueGain[name], {rate:equipmentPitch(type), bed:true})
   }
 
   function blast(weapon) {
@@ -63,7 +53,12 @@ export function playerSounds(mixer) {
 
   function event(name, data) {
     switch (name) {
-      case 'shot': blast(data.weapon); break
+      case 'shot':
+        if (data.weapon === 'ak' || data.weapon === 'deagle') {
+          play(data.weapon,cueGain[data.weapon],{rate:between(.95,1.05)})
+        }
+        else blast(data.weapon)
+        break
       case 'empty': play('empty', .49); break
       case 'reload':
         reload = reloads[data.weapon]
@@ -76,16 +71,20 @@ export function playerSounds(mixer) {
         break
       case 'reloadEnd': reload = null; break
       case 'weapon':
-        play('cloth', .29, {rate:1.13})
-        play(data.weapon === 'knife' ? 'metal' : 'equip', .42, {delay:.127, pan:.16})
+        swap = data.weapon
         break
       case 'flashlight': play('light', .79, {take:data.on ? 0 : 1}); break
       case 'swing':
+        if (data.weapon === 'sword' || data.weapon === 'sledge') {
+          play(data.weapon,cueGain[data.weapon],{group:'swing',rate:between(.985,1.015),pan:-.11})
+          break
+        }
         play('cloth', .23, {rate:1.22})
         play('swing', .51, {delay:.11, rate:between(.73,.94), pan:-.19})
         play(780, .37, {q:.8, to:160, delay:.06, attack:.093, duration:.29})
         break
       case 'grab':
+        stop('swing')
         held = true
         play('cloth', .47, {rate:.81, group:'struggle', bed:true})
         play(116, .24, {to:46, duration:.36, group:'struggle', bed:true})
@@ -102,13 +101,17 @@ export function playerSounds(mixer) {
         play('fall', .37, {rate:1.14, position:data.position, delay:.14})
         break
       case 'jump': play('cloth', .24, {rate:1.19}); break
-      case 'pickup': pickup(data.type); break
+      case 'pickup': pickup(data.refill ? 'ammo' : data.type); break
     }
   }
 
   function update(dt, muted) {
     // Gameplay time freezes during pause, advances through mute and cannot
     // trigger delayed sounds from an interrupted animation.
+    if (swap) {
+      if (!muted) play('swap',cueGain.swap,{rate:equipmentPitch(swap), bed:true})
+      swap = null
+    }
     if (reload) {
       elapsed += dt
       if (elapsed >= reload.time[index]) {
@@ -121,6 +124,7 @@ export function playerSounds(mixer) {
 
   function reset(paused) {
     held = false
+    swap = null
     if (!paused) reload = null
   }
   return {event, update, reset}

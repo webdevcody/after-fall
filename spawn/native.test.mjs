@@ -4,10 +4,11 @@ import { build } from 'esbuild'
 import { runInNewContext } from 'node:vm'
 import { plan } from './build.mjs'
 import { schema, starts } from './native/arena.js'
+import { readSeat, stockTypes } from './native/wire.js'
 
 // Execute exactly the staged entry point. Only platform primitives are
 // replaced, so offline tests can catch wiring mistakes before an SDK play.
-async function stage(entry = "afterfall.js") {
+async function stage(entry = 'afterfall.js') {
   const { files } = await plan()
   const result = await build({
     bundle: true, entryPoints: [entry], format: 'iife', globalName: 'entry',
@@ -66,8 +67,8 @@ async function room(scratch = Float32Array) {
   runInNewContext('Math.random = () => .47;\n' + authority, referee)
   assert.equal(referee.entry.server, true)
   for (const [key, type] of Object.entries(referee.entry.schema)) {
-    const size = /^f32\[(\d+)\]$/.exec(type)
-    matchState[key] = size ? new Float32Array(Number(size[1])) : type === 'player' ? null : 0
+    const size = /^(f32|u8)\[(\d+)\]$/.exec(type)
+    matchState[key] = size ? new (size[1] === 'u8' ? Uint8Array : Float32Array)(Number(size[2])) : type === 'player' ? null : 0
   }
   const tick = (frames = 1) => {
     for (let i = 0; i < frames; i++) {
@@ -108,6 +109,17 @@ test('staged server binds the camera, input, HUD, monsters, audio and inventory'
   assert.equal(panel.remaining, 3)
   assert.equal([...nodes].filter(n => n.walker).length, 3)
   assert.ok([...nodes].some(n => n.eye && n.camera && n.at.y > 1.5))
+  tap('slot1')
+  assert.equal(panel.selectedSlot, 1)
+  assert.equal(panel.heldItem, 'pistol')
+  tap('slot3')
+  tick(16)
+  assert.equal(panel.selectedSlot, 3)
+  assert.equal(panel.heldItem, 'knife')
+  tap('slot2')
+  tick(16)
+  assert.equal(panel.selectedSlot, 2)
+  assert.equal(panel.heldItem, 'pistol')
   tap('fire')
   assert.equal(panel.ammo, 11)
   tap('reload')
@@ -193,6 +205,46 @@ test('staged clients share enemies, can move separately, and leave and rejoin a 
   assert.equal(peers(c).length, 1)
   assert.ok(matchState.seats.every(Number.isFinite))
   assert.ok(matchState.infected.every(Number.isFinite))
+})
+
+test('a dropped item replaces the same visible case for existing and late-joining players', async () => {
+  const { tick, join, matchState } = await room()
+  const a = join('One')
+  a.tap('start')
+  const seat = i => readSeat(matchState.seats, i, {})
+  const sword = [...a.nodes].find(n => n.handcase?.kind === 'sword')
+  const index = matchState.stockType.indexOf(stockTypes.indexOf('sword'))
+  assert.ok(sword && index >= 0)
+  a.panel.look.turn = Math.atan2(a.person.at.x - sword.at.x, a.person.at.z - sword.at.z)
+  a.panel.move.forward = 1
+  a.panel.sprint.held = true
+  for (let i = 0; i < 45 && seat(0).promptType !== 'sword'; i++) tick()
+  a.panel.move.forward = 0
+  a.panel.sprint.held = false
+  tick(2)
+  assert.equal(seat(0).promptType, 'sword')
+  a.tap('collect')
+  assert.equal(seat(0).pickupType, 'sword')
+  assert.equal(a.panel.selectedSlot, 3)
+  assert.equal(a.panel.heldItem, 'sword')
+  assert.equal(stockTypes[matchState.stockType[index]], 'knife')
+  assert.ok(matchState.stock[index] > seat(0).time)
+  assert.ok(!a.nodes.has(sword))
+  const b = join('Two')
+  b.tap('start')
+  tick(18)
+  const verifyCase = (d, kind) => {
+    const here = [...d.nodes].filter(n => n.at?.x === sword.at.x && n.at?.z === sword.at.z)
+    assert.deepEqual(here.filter(n => n.handcase).map(n => n.handcase.kind), [kind])
+    assert.equal(here.filter(n => n['hand' + kind + 'World']).length, 1)
+  }
+  assert.deepEqual(seat(1).slots, [null, 'pistol', 'knife'])
+  for (const d of [a, b]) verifyCase(d, 'knife')
+  a.tap('collect')
+  tick(18)
+  assert.equal(a.panel.heldItem, 'knife')
+  assert.equal(b.panel.heldItem, 'pistol')
+  for (const d of [a, b]) verifyCase(d, 'sword')
 })
 
 test('an invalid actor channel cannot stop later actors, world clocks or fresh joins', async () => {

@@ -346,3 +346,140 @@ test('all enemy channels stay finite during simultaneous combat and repeated dro
   assert.ok(peak > 5)
   assert.ok(hits > 0 && deaths > 0)
 })
+
+test('the server owns slot selection, gear claims and timed swaps for both players', () => {
+  const station = {
+    ...courtyard,
+    pickups: ['scatter', 'ak', 'deagle', 'sword'].map((type, i) => ({ type, x: 4 * i, z: 0, floorY: 0 }))
+  }
+  const { match: m, step, games: [a, b] } = room(2, station)
+  const take = { pressed: { collect: true } }
+  step([take])
+  assert.deepEqual(a.state.slots, ['scatter', 'pistol', 'knife'])
+  step([fire])
+  assert.equal(a.state.ammo, 6)
+  step([{ slots: ['ak', 'ak', 'sword'], ammo: 999, health: 12 }])
+  assert.deepEqual(a.state.slots, ['scatter', 'pistol', 'knife'])
+  assert.equal(a.state.health, 100)
+  for (let i = 0; i < 9; i++) step()
+  step([{ pressed: { slot2: true } }])
+  assert.equal(a.state.weapon, 'pistol')
+  for (let i = 0; i < 10; i++) step()
+  step([fire])
+  a.feet.x = 4
+  step()
+  assert.equal(a.state.promptType, 'ak')
+  assert.equal(a.state.prompt, 'E · AK-47 → 2 · Replace Glock')
+  step([take])
+  assert.equal(a.state.weapon, 'ak')
+  assert.equal(a.state.pickupType, 'ak')
+  assert.deepEqual(a.state.slots, ['scatter', 'ak', 'knife'])
+  assert.equal(m.supplies[1].type, 'pistol')
+  assert.equal(m.supplies[1].dropped.ammo, 11)
+  b.feet.x = 4
+  const reserve = b.state.reserve
+  for (let i = 0; i < 11; i++) step()
+  step([{}, take])
+  assert.equal(b.state.reserve, Math.min(b.state.capacity * 8, reserve + 11 + 48))
+  assert.equal(b.state.pickupType, 'ammo')
+  assert.ok(m.supplies[1].readyAt > m.time + 40)
+  assert.ok(a.state.inventory.pistol === null)
+  assert.equal(a.state.ammo, 20)
+  step([{ pressed: { slot1: true } }])
+  assert.equal(a.state.weapon, 'scatter')
+  assert.equal(b.state.weapon, 'pistol')
+})
+
+test('the sword can sweep two actors, while a sledge contact hits one at a later frame', () => {
+  for (const type of ['sword', 'sledge']) {
+    const { match: m, step, games: [a] } = room(1, {
+      ...courtyard, pickups: [{ type, x: 0, z: 0, floorY: 0 }]
+    })
+    step([{ pressed: { collect: true } }])
+    for (let i = 0; i < 10; i++) step()
+    assert.equal(a.state.weapon, type)
+    assert.equal(a.state.selectedSlot, 3)
+    for (let i = 0; i < 3; i++) {
+      const e = m.enemies[i]
+      Object.assign(e, { x: (i - 1) * .6, y: 0, z: -1.5, action: 'hit', until: m.time + 1 })
+    }
+    step([fire])
+    assert.equal(a.state.swingAt, m.time)
+    for (let i = 0; i < 4; i++) step()
+    assert.equal(a.state.kills, 0)
+    step()
+    assert.equal(a.state.kills, type === 'sword' ? 2 : 0)
+    for (let i = 0; i < 6; i++) step()
+    assert.equal(a.state.kills, type === 'sword' ? 2 : 1)
+    assert.ok(a.state.knifeHit)
+    assert.equal(a.state.score, a.state.kills * 175)
+  }
+})
+
+test('wave two runners signal their rush and an interruption cancels the charge', () => {
+  const { match: m, step, games: [a] } = room(1)
+  while (m.time < 45) {
+    m.enemies.length = 0
+    step([], .1)
+    if (m.time < 45) assert.ok(!m.enemies.some(e => e.role === 'runner'))
+  }
+  const e = m.enemies.find(e => e.role === 'runner')
+  assert.ok(e)
+  Object.assign(e, { x: 0, z: -8, yaw: 0 })
+  isolate(m, e)
+  step()
+  assert.equal(e.rushAt, m.time)
+  const early = e.z
+  for (let i = 0; i < 5; i++) step()
+  const warning = e.z - early
+  for (let i = 0; i < 8; i++) step()
+  const burst = e.z
+  for (let i = 0; i < 5; i++) step()
+  assert.ok(e.z - burst > 2 * warning)
+  step([{ ...fire, yaw: 0, pitch: Math.atan2(e.scale * 1.15 - 1.57, -e.z) }])
+  assert.equal(e.action, 'hit')
+  assert.equal(e.rushAt, -100)
+  assert.ok(e.rushReady > m.time + 1)
+  assert.equal(e.hitBy, a.id)
+})
+
+test('one wave-four boss threatens the squad, allows jumping and pays one shared bonus', () => {
+  const { match: m, step, games: [a, b] } = room()
+  while (m.time < 135) {
+    m.enemies.length = 0
+    step([], .1)
+    if (m.time < 135) assert.ok(!m.enemies.some(e => e.role === 'boss'))
+  }
+  const bosses = m.enemies.filter(e => e.role === 'boss')
+  assert.equal(bosses.length, 1)
+  const e = bosses[0]
+  assert.equal(e.maxHp, 525)
+  Object.assign(e, { x: 0, z: -2, yaw: 0, targetId: a.id })
+  Object.assign(b.feet, { x: 1.4, z: -.5 })
+  isolate(m, e)
+  step()
+  assert.equal(e.style, 'shock')
+  assert.equal(e.action, 'lunge')
+  const impact = e.impact
+  step([{ ...fire, pitch: 0, yaw: 0 }])
+  assert.ok(e.hp < e.maxHp)
+  assert.equal(e.action, 'lunge')
+  assert.equal(e.impact, impact)
+  while (m.time < impact - .3) step()
+  step([{}, space])
+  assert.equal(a.state.health, 100)
+  while (m.time < impact) step()
+  assert.ok(a.state.health < 100)
+  assert.equal(b.state.health, 100)
+  const hurt = a.state.hurtAt
+  for (let i = 0; i < 8; i++) step()
+  assert.equal(a.state.hurtAt, hurt)
+  const before = a.state.score
+  e.hp = 1
+  step([aim(a, e), aim(b, e)])
+  assert.equal(e.action, 'fall')
+  assert.equal(a.state.score, before + 800)
+  assert.equal(a.state.score, b.state.score)
+  assert.equal(a.state.teamKills, 1)
+  assert.equal(a.state.kills, 1)
+})

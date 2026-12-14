@@ -16,6 +16,26 @@ function managed(name, text) {
   return comment + ' Afterfall ' + digest(text) + '\n' + text
 }
 
+// Bundle the portable rules and HUD separately. The HUD can use shared
+// equipment labels without shipping the full simulation to every viewer.
+const portable = new Set([
+  'spawn/run.js', 'spawn/seat.js', 'spawn/contact.js',
+  'shared/campaign.js', 'shared/navigation.js', 'shared/director.js', 'shared/pursuit.js',
+  'shared/motion.js', 'shared/hand-motion.js', 'shared/combat.js', 'shared/threats.js',
+  'shared/hud.js', 'shared/cues.js'
+])
+async function bundle(entry) {
+  const result = await build({
+    absWorkingDir: root, entryPoints: [entry], write: false, bundle: true, treeShaking: true,
+    platform: 'neutral', format: 'esm', target: 'es2022', metafile: true, logLevel: 'silent'
+  })
+  for (const path of Object.keys(result.metafile.inputs)) {
+    if (!portable.has(path)) throw new SpawnError('Unreviewed module in native gameplay bundle.')
+    await projectFile(path)
+  }
+  return result.outputFiles[0].text
+}
+
 export async function plan() {
   const paths = await readdir(join(root, 'spawn/native'))
   const sources = new Map()
@@ -36,7 +56,12 @@ export async function plan() {
   for (const [name, path] of sources) {
     let body = (await text(path))
       .replace(/(['"])\.\.\/(?:arms\/)?(pose|infected-pose|ui|run)\.js\1/g, "'./$2.js'")
-      .replace(/(['"])\.\.\/\.\.\/shared\/(knife-motion|lighting|trauma)\.js\1/g, "'./$2.js'")
+      .replace(/(['"])(?:\.\.\/){1,2}shared\/(knife-motion|lighting|trauma|cues|case-marks|threats|hud)\.js\1/g,
+        (_, quote, module) => {
+          const filename = module + '.js'
+          if (module !== 'hud') sources.set(filename, 'shared/' + filename)
+          return quote + './' + filename + quote
+        })
     for (const [, assetPath] of body.matchAll(/@asset:([a-zA-Z0-9_./-]+)/g)) {
       if (!assets.has(assetPath)) assets.set(assetPath, await media(assetPath))
     }
@@ -47,18 +72,8 @@ export async function plan() {
   const poses = JSON.parse(await text('spawn/arms/poses.json'))
   files.set('assets.js', 'export const layout = ' + JSON.stringify(layout) +
     '\nexport const poses = ' + JSON.stringify(poses) + '\n')
-  // Keep the neutral game rules and camera rig independent of both renderers.
-  const result = await build({
-    absWorkingDir: root, entryPoints: ['spawn/run.js'], write: false, bundle: true, treeShaking: true,
-    platform: 'neutral', format: 'esm', target: 'es2022', metafile: true, logLevel: 'silent'
-  })
-  const allowed = ['spawn/run.js', 'spawn/seat.js', 'spawn/contact.js', 'shared/campaign.js', 'shared/navigation.js', 'shared/director.js', 'shared/pursuit.js',
-    'shared/motion.js', 'shared/hand-motion.js', 'shared/combat.js']
-  for (const path of Object.keys(result.metafile.inputs)) {
-    if (!allowed.includes(path)) throw new SpawnError('Unreviewed module in native gameplay bundle.')
-    await projectFile(path)
-  }
-  files.set('run.js', result.outputFiles[0].text)
+  files.set('run.js', await bundle('spawn/run.js'))
+  if (files.get('ui.js').includes('./hud.js')) files.set('hud.js', await bundle('shared/hud.js'))
   for (const [name, body] of files) {
     if (/\b(?:document|localStorage|sessionStorage|process\.env|SPAWN_TOKEN|XMLHttpRequest)\b|@asset:|\b(?:sak|sbk)_[\w-]{12,}/.test(body)) {
       throw new SpawnError('Disallowed platform input in ' + name)

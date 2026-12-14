@@ -129,11 +129,18 @@ export function infectedPose(e, time, dt, layout, owner = e) {
     }
     const stride = e.mutant ? 1.322 / .91 : 1.082 / 1.23
     rate = clamp(p.footSpeed / (stride * e.scale), .08, 2.5)
+    if (e.role === 'runner') {
+      const burst = time - e.rushAt
+      const sprint = burst >= .53 && burst < 1.47
+      clip = sprint ? 'sprint' : 'jog'
+      rate = sprint ? 1.01 : burst >= 0 && burst < .4 ? .64 : 1.06
+    }
     roll = -p.turn * 1.14
   } else if (e.action === 'lunge') {
     // The original one-arm takes use opposite leads on the mutant. Match
     // the side selected by the encounter and the arm still on the model.
-    if (e.style === 'swipeL' || e.style === 'swipeR' || (e.severed & 3)) {
+    if (e.role === 'boss' && e.style === 'shock') clip = 'shock'
+    else if (e.style === 'swipeL' || e.style === 'swipeR' || (e.severed & 3)) {
       const left = e.severed & 1 ? false : e.severed & 2 ? true : e.style === 'swipeL'
       clip = 'lunge' + (left !== e.mutant ? '2' : '')
     } else clip = 'reach' + e.variant

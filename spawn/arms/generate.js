@@ -5,7 +5,7 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {mergeGeometries, mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createViewmodel} from '../../web/viewmodel.js'
 import {createPickupModel} from '../../shared/models/arena-models.js'
-import {playerState,equipment} from '../../shared/campaign.js'
+import {playerState,equipment,isMelee} from '../../shared/campaign.js'
 
 // The procedural source tiles have linear samples. GLB color textures are
 // sRGB. Pack roughness into G with white B so the metal factor is preserved.
@@ -45,28 +45,6 @@ function surfaceNormal(height,scale){
   const texture=new T.DataTexture(pixels,width,h)
   texture.wrapS=texture.wrapT=T.RepeatWrapping
   return texture
-}
-
-// A baked display should never show a false ammunition count. Replace the
-// live digits with the same color-coded status pattern on native models.
-function staticIndicator(map){
-  const canvas=document.createElement('canvas')
-  canvas.width=map.image.width
-  canvas.height=map.image.height
-  const c=canvas.getContext('2d')
-  c.drawImage(map.image,0,0)
-  const wide=canvas.height===256
-  const cy=canvas.height/2
-  c.fillStyle=wide?'#281e17':'#0a1b1c'
-  c.fillRect(60,cy-58,136,wide?116:96)
-  c.fillStyle=wide?'#ffba6a':'#85e8df'
-  for(let i=-2;i<=2;i++){
-    const h=76-21*Math.abs(i)
-    c.fillRect(122+i*25,cy-h/2-(wide?0:8),12,h)
-  }
-  const out=new T.CanvasTexture(canvas)
-  out.colorSpace=T.SRGBColorSpace
-  return out
 }
 
 function bake(source){
@@ -109,7 +87,6 @@ function bake(source){
         material.bumpMap=null
       }
       if(material.roughnessMap)material.metalnessMap=material.roughnessMap
-      if(o.name==='Charge display')material.map=staticIndicator(material.map)
       buckets.set(o.material,{material,geometries:[]})
     }
     buckets.get(o.material).geometries.push(g)
@@ -140,7 +117,7 @@ export async function exportArms(){
     if(equipment[id]||id==='free'){
       const name=id==='free'?'Counterbalance hand':'First-person '+(id==='pistol'?'sidearm':id)
       const rig=overlay.getObjectByName(name)
-      const center=rig.localToWorld(new T.Vector3(0,id==='knife'||id==='free'?0:6.89,0))
+      const center=rig.localToWorld(new T.Vector3(0,id==='free'||isMelee(id)?0:6.89,0))
       poses[id].pivot=center.toArray()
       poses[id].orientation=rig.getWorldQuaternion(new T.Quaternion()).toArray()
     }
@@ -185,7 +162,7 @@ export async function exportArms(){
         await save('free',bake(open))
       }
       left.visible=right.visible=true
-      if(id==='scatter'||id==='carbine')await save(id+'-world',bake(createPickupModel(id)))
+      await save(id+'-world',bake(createPickupModel(id)))
     }
     state.grabbed=true
     vm.event('grab')

@@ -8,7 +8,11 @@ Each room supports one to four players. Press Enter to start a run or join the w
 
 The room owns enemies, attacks, the wave clock, score and supply cooldowns. Each survivor has their own movement, view, equipment, health and kill count. A teammate who goes down returns after ten seconds if the squad holds out. After a wipe, press Enter for a new run. Pause stops a solo run. With teammates, the options screen leaves the action running.
 
-Move with WASD, sprint with Shift, crouch with C or Ctrl and jump with Space. Press Space once to escape a grab. Attack with the primary mouse button. Hold either Option/Alt key, Z or the secondary mouse button to aim. E collects, F toggles the light, R reloads, Q or 1–4 selects equipment, P pauses and H shows status. Damage reddens the screen and speeds up the heartbeat. Find cover to recover.
+Move with WASD, sprint with Shift, crouch with C or Ctrl and jump with Space. Press Space once to escape a grab. Attack with the primary mouse button. Hold either Option/Alt key, Z or the secondary mouse button to aim. E collects, F toggles the light, R reloads, P pauses and H shows status. Damage reddens the screen and speeds up the heartbeat. Find cover to recover.
+
+Use 1 and 2 for ranged equipment and 3 for melee. You start with an empty first slot, a Glock in the second and a knife in the third. Selecting an empty slot reserves it while you keep holding your current item. Approach a case to see its destination and what it replaces. A replaced item stays in the world briefly for another survivor, with its remaining ammunition. The original pickup returns on its own timer.
+
+Runners first appear in wave two. Every fourth wave can bring a boss. Watch for the charge and shockwave cues. All players in the room face the same threats, even when joining mid-wave.
 
 ## Development workflow
 
@@ -20,7 +24,7 @@ Start from the repository root with Git, Node 22 or later and `npm ci`. GitHub h
 | `npm run spawn -- plan` | Validates scripts, media, imports and content hashes offline. |
 | `npm run spawn -- status` | Checks editor access, prints the full Spawn main revision and lists proposed changes. |
 | `npm run spawn -- sync <reviewed-main-revision>` | Uploads changed media and fast-forwards the dedicated developer world. Use the complete revision from status after reviewing the changes. People in the build room see this update. |
-| `npm run spawn -- verify` | Runs the saved developer build in an isolated Spawn session and checks room admission, wave onset, held aim bindings, attack, reload, pause, and the first enemy contact. |
+| `npm run spawn -- verify` | Runs the saved developer build in an isolated Spawn session and checks room admission, wave onset, held aim bindings, slot selection, attack, reload, pause and the first enemy contact. |
 
 Remote commands require [project editor access](https://www.spawn.co/@webdevcody/afterfall/code) linked to the creator. Follow the invitation using the [official Spawn client](https://www.spawn.co/llms.txt). Keep its owner-only credential in `~/.spawn/token` (mode 0600), a private file named by `SPAWN_TOKEN_FILE`, or a secure `SPAWN_TOKEN` environment variable. Keep invitation codes and tokens out of commands, logs, source, screenshots and chat.
 
@@ -42,8 +46,10 @@ Run `npm run test:spawn` from the repository root to check the adapter and expor
 
 The web renderer uses Three.js and live skeletal constraints. Spawn draws the exported rig clips and handles detachments with material slots, motion-driven poses and separate fragments. Its WebGPU post-processing and shadows run independently. Embedded textures can finish streaming after geometry appears. The Spawn editor rail belongs to the platform.
 
-The native room uses one server-owned [matchState](native/matchState.js) and one [arena input panel](native/arena.js) per player. [run.js](run.js) advances a single match with a [seat](seat.js) for each connected player. [wire.js](native/wire.js) packs bounded numeric snapshots and button counters so short taps survive between updates. [afterfall.js](native/afterfall.js) renders one camera, the local effects and [teammates](native/teammates.js) per device. The web build uses its own single-player simulation and requires no connection to a Spawn game room.
+The native room uses one server-owned [matchState](native/matchState.js) and one [arena input panel](native/arena.js) per player. [run.js](run.js) advances a single match with a [seat](seat.js) for each connected player. [wire.js](native/wire.js) packs bounded snapshots of all three slots, item drops and enemy attacks alongside button counters so short taps survive between updates. [afterfall.js](native/afterfall.js) renders one camera, the local effects and [teammates](native/teammates.js) per device. The web build uses its own single-player simulation and requires no connection to a Spawn game room.
 
 ## Developer review and later release
 
-All repository commands stop at development. For a future public release, the creator can run the checks, review the [developer world](https://www.spawn.co/@webdevcody/afterfall@dev), then use Spawn’s Publish controls for that exact project. Check the current Spawn main revision and the public description, title and update notes before confirming. There is no publish or listing command in this project.
+All repository commands stop at development. The creator can run the checks, review the [developer world](https://www.spawn.co/@webdevcody/afterfall@dev), then open **This game → Publish**. For a first release, the creator must choose a cover from Savi’s proposals. An agent key cannot choose the cover.
+
+Spawn publishes the current Spawn main revision. Confirm that it matches the tested version and review the public description, title and update notes before publishing. A newer development sync changes what the next publish would contain. There is no publish or listing command in this repository.

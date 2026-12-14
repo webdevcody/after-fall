@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playerState,playerActions,pickupCooldown} from './campaign.js'
+import {playerState,playerActions,pickupCooldown,pickupPrompt,pickupDestination,
+  resetPickup,syncPickup,swapDuration,equipment,isMelee,weaponDamage,meleeContacts} from './campaign.js'
 import {move,visible} from './navigation.js'
 
 function fixture(){
@@ -9,6 +10,7 @@ function fixture(){
   const events=[],hits=[]
   const actions=playerActions({state,input,emit:name=>events.push(name),survivors:{attack:kind=>hits.push(kind)}})
   function tick(dt,...pressed){
+    state.time+=dt
     input.pressed=new Set(pressed)
     actions.update(dt)
   }
@@ -21,7 +23,7 @@ test('reload uses game time, transfers only what is available and suppresses att
   state.inventory.pistol.reserve=4
   tick(.01,'Mouse0')
   tick(.01,'KeyR')
-  tick(1.60,'Digit2','Mouse0')
+  tick(1.60,'Digit3','Mouse0')
   assert.equal(state.ammo,2)
   assert.equal(state.reloading,true)
   assert.deepEqual(hits,['pistol'])
@@ -34,8 +36,8 @@ test('reload uses game time, transfers only what is available and suppresses att
 
 test('one melee contact per swing, with a delay and a recovery window',()=>{
   const {tick,hits,events}=fixture()
-  tick(.01,'Digit2')
-  tick(.3,'Mouse0')
+  tick(.01,'Digit3')
+  tick(swapDuration,'Mouse0')
   tick(.18,'Mouse0')
   assert.deepEqual(hits,[])
   tick(.02,'Mouse0')
@@ -78,26 +80,149 @@ test('a grab interrupts reload and a single shove creates a brief recovery',()=>
   assert.equal(hits.length,2)
 })
 
-test('each pickup unlocks a slot with its own supply and duplicates top it up',()=>{
-  const {state,tick,hits,actions}=fixture()
-  tick(.01,'Digit4')
-  assert.equal(state.weapon,'pistol')
-  assert.equal(actions.collect({type:'scatter'}),1)
-  tick(.35,'Mouse0')
-  assert.equal(state.ammo,5)
-  assert.equal(actions.collect({type:'carbine'}),1)
-  tick(.35,'Mouse0')
-  assert.equal(state.ammo,23)
-  tick(.4,'Digit3')
-  assert.equal(state.ammo,5)
-  assert.equal(actions.collect({type:'scatter'}),12)
-  assert.equal(state.reserve,30)
-  tick(.1,'KeyQ')
-  assert.equal(state.weapon,'carbine')
-  assert.deepEqual(hits,['scatter','carbine'])
-  const fresh=playerState()
-  assert.equal(fresh.inventory.scatter,null)
-  assert.equal(fresh.inventory.carbine,null)
+test('empty slot reservation keeps the model and retired keys do not change equipment',()=>{
+  const {state:s,tick,hits,events}=fixture()
+  assert.deepEqual(s.slots,[null,'pistol','knife'])
+  assert.equal(s.selectedSlot,2)
+  tick(.01,'Digit1')
+  assert.equal(s.weapon,'pistol')
+  assert.equal(s.selectedSlot,1)
+  tick(.01,'KeyQ','Digit4','Mouse0')
+  assert.deepEqual(hits,['pistol'])
+  assert.deepEqual(events,['shot'])
+  assert.equal(s.selectedSlot,1)
+  assert.equal(pickupDestination(s,'ak'),1)
+  assert.equal(pickupPrompt(s,'ak'),'E · AK-47 → 1')
+})
+
+test('either ranged slot can hold any primary and retains its private supply',()=>{
+  for(const kind of ['scatter','carbine','ak','deagle']){
+    const {state:s,tick,hits,actions}=fixture()
+    assert.equal(actions.collect({type:kind}),1)
+    assert.equal(s.selectedSlot,1)
+    assert.equal(s.weapon,kind)
+    tick(swapDuration-.01,'Mouse0')
+    assert.deepEqual(hits,[])
+    tick(.02,'Mouse0')
+    assert.deepEqual(hits,[kind])
+    assert.equal(s.ammo,equipment[kind].capacity-1)
+    const second=kind==='scatter'?'ak':'scatter'
+    tick(1,'Digit2')
+    tick(swapDuration)
+    const node={type:second}
+    assert.equal(actions.collect(node),1)
+    assert.deepEqual(s.slots,[kind,second,'knife'])
+    assert.equal(s.inventory.pistol,null)
+    assert.equal(node.type,'pistol')
+    assert.equal(actions.collect({type:kind}),equipment[kind].capacity*2)
+    assert.equal(s.selectedSlot,2)
+    tick(1,'Digit1')
+    assert.equal(s.ammo,equipment[kind].capacity-1)
+    assert.equal(s.reserve,equipment[kind].reserve+equipment[kind].capacity*2)
+  }
+})
+
+test('melee always uses slot 3 and ranged swaps remember the last selected gun',()=>{
+  const {state:s,tick,actions}=fixture()
+  actions.collect({type:'carbine'})
+  tick(.5,'Digit2')
+  tick(.5,'Digit3')
+  tick(.5)
+  const blade={type:'sword'}
+  assert.equal(pickupDestination(s,blade.type),3)
+  assert.equal(actions.collect(blade),1)
+  assert.equal(blade.type,'knife')
+  assert.equal(s.lastGunSlot,2)
+  tick(.5)
+  assert.equal(actions.collect({type:'sword'}),0)
+  assert.equal(pickupPrompt(s,'deagle'),'E · Desert Eagle → 2 · Replace Glock')
+  actions.collect({type:'deagle'})
+  assert.deepEqual(s.slots,['carbine','deagle','sword'])
+  assert.equal(s.selectedSlot,2)
+  assert.equal(s.inventory.knife,null)
+  assert.equal(pickupPrompt(s,'carbine'),'E · M4A1 ammo')
+  assert.equal(pickupPrompt(s,'health'),'E · Medical kit')
+})
+
+test('a dropped item changes hands exactly once and the node keeps the original refill time',()=>{
+  const a=fixture(),b=fixture()
+  a.actions.collect({type:'scatter'})
+  a.tick(1,'Mouse0')
+  a.tick(.8)
+  const node={type:'ak'}
+  const spent=a.state.inventory.scatter.ammo
+  assert.equal(a.actions.collect(node),1)
+  assert.equal(a.state.inventory.scatter,null)
+  const deadline=node.refillAt
+  assert.equal(node.type,'scatter')
+  b.state.time=a.state.time
+  assert.equal(b.actions.collect(node),0)
+  b.tick(.5)
+  assert.equal(b.actions.collect(node),1)
+  assert.equal(b.state.ammo,spent)
+  assert.equal(node.readyAt,deadline)
+  assert.equal(node.dropped,null)
+  assert.equal(syncPickup(node,deadline-.01),false)
+  assert.equal(syncPickup(node,deadline),true)
+  assert.equal(node.type,'ak')
+  const old={type:'sledge'}
+  a.tick(1)
+  a.actions.collect(old)
+  assert.equal(old.type,'knife')
+  resetPickup(old)
+  assert.equal(old.type,'sledge')
+  assert.equal(old.dropped,null)
+})
+
+test('repeated swaps preserve the original pickup time and lock out conflicting actions',()=>{
+  const {state:s,tick,actions}=fixture()
+  const node={type:'sledge'}
+  actions.collect(node)
+  const end=node.refillAt
+  assert.equal(actions.collect({type:'carbine'}),0)
+  assert.equal(actions.select(2),false)
+  for(let i=0;i<7;i++){
+    tick(.51)
+    assert.equal(actions.collect(node),1)
+    assert.equal(node.refillAt,end)
+    assert.equal(s.slots[2],i%2?'sledge':'knife')
+  }
+  assert.equal(syncPickup(node,end),true)
+  assert.equal(node.type,'sledge')
+  assert.equal(node.dropped,null)
+})
+
+test('all melee variants have a delayed contact and a grab cancels a pending strike',()=>{
+  for(const id of ['knife','sword','sledge']){
+    const {state:s,tick,hits,actions,input}=fixture()
+    assert.ok(isMelee(id))
+    if(id==='knife')actions.select(3)
+    else actions.collect({type:id})
+    input.aim=true
+    tick(.5,'Mouse0')
+    assert.equal(s.aiming,false)
+    tick(equipment[id].contact-.01,'Digit2')
+    assert.deepEqual(hits,[])
+    assert.equal(s.weapon,id)
+    tick(.02)
+    assert.deepEqual(hits,[id])
+    tick(equipment[id].cadence,'Mouse0')
+    actions.interrupt()
+    tick(1)
+    assert.deepEqual(hits,[id])
+  }
+})
+
+test('sword sweep chooses two nearest living visible targets, heavy strike contacts one',()=>{
+  const actors=[{hp:0,d:.5},{hp:15,d:2},{hp:9,d:1},{hp:100,d:1.5},{hp:36,d:3}]
+  const sample=(a,reach)=>a.d<reach?{distance:a.d}:null
+  const resolve=kind=>meleeContacts(actors,kind,sample).map(([actor])=>actor.d)
+  assert.deepEqual(resolve('sword'),[1,1.5])
+  assert.deepEqual(resolve('sledge'),[1])
+  assert.deepEqual(resolve('knife'),[1])
+  assert.ok(weaponDamage('sledge')>weaponDamage('sword'))
+  assert.ok(weaponDamage('deagle')>weaponDamage('ak'))
+  assert.equal(weaponDamage('scatter',9,true,true),52)
 })
 
 const level={height:()=>0,walls:[[0,-4,.05,4]],bounds:[-10,-10,10,10],obstacles:[[-4,1,.4,.65]]}

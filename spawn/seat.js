@@ -1,6 +1,6 @@
 // One set of input, movement, action and camera integrators per connection.
 // Shared actors and pickups belong to the match, never to an individual seat.
-import { pickupCooldown, playerActions, playerState } from '../shared/campaign.js'
+import { isMelee, pickupPrompt, playerActions, playerState } from '../shared/campaign.js'
 import { regain, strikeGrace } from '../shared/combat.js'
 import { move } from '../shared/navigation.js'
 import { pursuit } from '../shared/pursuit.js'
@@ -8,10 +8,9 @@ import { carriage, collapse, focusPitch } from '../shared/motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
-const labels = { health: 'Medical kit', ammo: 'Ammo', scatter: 'Scattergun', carbine: 'Carbine' }
 const keys = {
-  light: 'KeyF', reload: 'KeyR', cycle: 'KeyQ', fire: 'Mouse0',
-  pistol: 'Digit1', knife: 'Digit2', scatter: 'Digit3', carbine: 'Digit4'
+  light: 'KeyF', reload: 'KeyR', fire: 'Mouse0',
+  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3'
 }
 const damp = (a, b, k, dt) => b + (a - b) * exp(-k * dt)
 const axis = n => Number.isFinite(n) ? max(-1, min(1, n)) : 0
@@ -50,7 +49,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
   function actionEvent(name, data) {
     cue(name, data)
     if (name === 'shot') { s.shotAt = s.time; emit(s.weapon, feet, id) }
-    if (name === 'swing') { s.swingAt = s.time; s.knifeHit = false; emit('knife', feet, id) }
+    if (name === 'swing') { s.swingAt = s.time; s.knifeHit = false; emit(s.weapon, feet, id) }
     if (name === 'weapon') s.weaponAt = s.time
     if (name === 'reload') {
       s.reloadAt = s.time
@@ -68,7 +67,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     camera.fov = 82
     Object.assign(s, {
       ...playerState(), flashlight: true, mode: position ? 'playing' : 'menu', time,
-      hitAt: -100, hurtAt: -100, shotAt: -100, swingAt: -100, reloadAt: -100, pickupAt: -100,
+      hitAt: -100, hurtAt: -100, shotAt: -100, swingAt: -100, reloadAt: -100, pickupAt: -100, pickupType: '', promptType: '',
       weaponAt: -100, shoveAt: -100, growlAt: -100, growlId: 0, killAt: -100, deathAt: -100,
       respawnAt: respawn ? time : -100, respawnIn: 0, lowGrab: false, knifeHit: false,
       reloadDuration: 0, eye: 1.57, pose: {}, roll: 0, deathElapsed: 0,
@@ -116,7 +115,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     const e = holder
     holder = null
     s.grabbed = s.lowGrab = false
-    s.prompt = ''
+    s.prompt = s.promptType = ''
     game.protectedUntil = s.time + (shove ? 1.65 : 1)
     e.attackAt = s.time + 1.99
     if (shove) {
@@ -142,7 +141,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
       release()
       s.mode = 'dead'
       s.deathAt = s.time
-      s.prompt = ''
+      s.prompt = s.promptType = ''
       s.running = s.moving = false
       s.speed = 0
       actions.interrupt()
@@ -226,23 +225,26 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
   }
 
   function interact(pressed) {
+    s.promptType = ''
     s.prompt = holder ? 'SPACE · Shove' : ''
     if (holder) return
     let nearest, reach = 2
     for (const p of supplies) {
       const d = distance(p, feet)
       if (p.readyAt > s.time || d >= reach || (p.type === 'health' && s.health >= 100)) continue
+      if (isMelee(p.type) && s.inventory[p.type]) continue
       if (!clear(camera.position, { x: p.x, y: p.floorY + .15, z: p.z })) continue
       nearest = p
       reach = d
     }
     if (!nearest) return
-    const kind = nearest.type
-    s.prompt = 'E · ' + labels[kind] + (s.inventory[kind] ? ' ammo' : '')
+    const kind = nearest.type, refill = !!s.inventory[kind]
+    s.prompt = pickupPrompt(s, kind)
+    s.promptType = s.prompt ? kind : ''
     if (pressed.collect && actions.collect(nearest) > 0) {
-      nearest.readyAt = s.time + pickupCooldown(kind)
-      s.prompt = ''
+      s.prompt = s.promptType = ''
       s.pickupAt = s.time
+      s.pickupType = refill ? 'ammo' : kind
       emit('pickup', feet, id, kind)
     }
   }

@@ -64,22 +64,43 @@ function patches(parent, count, material, segments, height, shadow) {
   mesh.renderOrder = shadow ? 2 : 1
   parent.add(mesh)
   mesh.visible = false
-  return (index, x,z, angle,w,h) => {
+  const life=shadow?null:new Float32Array(count)
+  function draw(index, x,z, angle,w,h) {
     mesh.visible = true
     const c = Math.cos(angle), s = Math.sin(angle)
     for(let i=index*vertices; i<(index+1)*vertices; i++) {
       const u = (uv.getX(i)-.5)*w, v = (uv.getY(i)-.5)*h
       const px = x + u*c + v*s, pz = z - u*s + v*c
       pos.setXYZ(i,px,height(px,pz) + (shadow ? .025 : .019),pz)
+      if(life)color.setW(i,1)
+    }
+    if(life) {
+      life[index]=6
+      color.needsUpdate=true
     }
     pos.needsUpdate = true
   }
+  if(life)draw.update=dt=>{
+    if(!mesh.visible)return
+    let alive=false,dirty=false
+    for(let index=0;index<count;index++) {
+      if(life[index]<=0)continue
+      const f=life[index]=Math.max(0,life[index]-dt)
+      if(f>0)alive=true
+      if(f>=1)continue
+      for(let i=index*vertices;i<(index+1)*vertices;i++)color.setW(i,f)
+      dirty=true
+    }
+    if(dirty)color.needsUpdate=true
+    mesh.visible=alive
+  }
+  return draw
 }
 
 // A short cloud of fine droplets bridges the wet marks and the larger 3D
 // drops. Flight and dissipation are evaluated on the GPU, including pause.
 function aerosol(parent) {
-  const capacity=480
+  const capacity=240
   const geometry=new T.BufferGeometry()
   const position=new T.BufferAttribute(new Float32Array(capacity*3),3)
   const drift=new T.BufferAttribute(new Float32Array(capacity*4),4)
@@ -95,19 +116,19 @@ function aerosol(parent) {
       varying vec2 fade;
       void main(){
         float t=clock-drift.w;
-        if(drift.w<.001 || t>.48) {
+        if(drift.w<.001 || t>.24) {
           gl_Position=vec4(-2.,-2.,0.,1.);
           gl_PointSize=1.;
           fade=vec2(0.);
           return;
         }
         float soft=step(.63,fract(float(gl_VertexID)*.61803399));
-        float f=t/mix(.48,.287,soft);
+        float f=t/mix(.24,.18,soft);
         vec3 pos=position+drift.xyz*t*(1.-t);
         pos.y-=t*t*mix(3.62,.42,soft);
         vec4 p=modelViewMatrix*vec4(pos,1.);
         gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp((mix(6.,92.,soft)+f*soft*95.)/max(-p.z,.15),1.,168.);
+        gl_PointSize=clamp((mix(7.,62.,soft)+f*soft*41.)/max(-p.z,.15),1.,96.);
         fade=vec2(soft,(1.-smoothstep(.04,1.,f))*step(.001,drift.w)*smoothstep(.075,.4,-p.z));
       }
     `,
@@ -127,11 +148,11 @@ function aerosol(parent) {
   return {
     burst(at,path,count) {
       if(!clock.value) clock.value=.001
-      stop=clock.value+.5
+      stop=clock.value+.24
       cloud.visible=true
       for(let i=0;i<count;i++) {
         const j=slot++%capacity
-        const a=Math.random()*6.28,r=.18+Math.random()**2*4.15,back=Math.random()*1.9-.33
+        const a=Math.random()*6.28,r=.18+Math.random()**2*2.06,back=Math.random()*1.35+.15
         const spread=r*Math.sin(a)
         position.setXYZ(j,at.x,at.y,at.z)
         drift.setXYZW(j,spread*path.z-path.x*back,.3+r*Math.cos(a)-path.y*back,
@@ -148,12 +169,12 @@ function aerosol(parent) {
 
 export function createImpacts(parent, level, eye, slots) {
   const {height} = level
-  const capacity = 164, marks = 32
+  const capacity = 84, marks = 16
   const stain = stainMap()
   const mist = aerosol(parent)
   const options = {transparent:true, vertexColors:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1}
   const mark = patches(parent,marks,new T.MeshStandardMaterial({
-    ...options, map:stain, roughness:.29, color:0x600806, emissive:0x120002, opacity:.89
+    ...options, map:stain, roughness:.42, color:0x690906, emissive:0x120002, opacity:.82
   }),10,height,false)
   const shade = patches(parent,slots,new T.MeshBasicMaterial({
     ...options, color:0x020103, opacity:.57
@@ -183,25 +204,26 @@ export function createImpacts(parent, level, eye, slots) {
     mark(slot++%marks,x,z,Math.random()*6.28,size,size*(.6+.4*Math.random()))
   }
   function burst(point, path, lethal, critical) {
-    const count = (lethal ? 42 : 26) + (critical ? 10 : 0)
-    mist.burst(point,path,count*4)
+    const count = (lethal ? 18 : 13) + (critical ? 3 : 0)
+    mist.burst(point,path,count*3)
     for(let i=0; i<count; i++) {
       const p = particles[next++%capacity]
-      const outward = .4 + Math.random()*2.75
+      const outward = .22 + Math.random()*1.37
       const angle = Math.random()*6.28
       p.pos.copy(point)
-      p.velocity.set(Math.cos(angle)*outward, Math.random()*3.55-.72, Math.sin(angle)*outward)
-        .addScaledVector(path,i%4 ? -.6-Math.random()*1.17 : 1.25)
+      p.velocity.set(Math.cos(angle)*outward, Math.random()*1.8-.7, Math.sin(angle)*outward)
+        .addScaledVector(path,-.42-Math.random()*.86)
       p.color.setHex(i%7===0 ? 0x290207 : i%2 ? 0x77050a : 0x570503)
-      p.size = .003 + Math.random()**3 * (lethal ? .022 : .014)
-      p.life = .38+Math.random()*.47
+      p.size = .003 + Math.random()**3 * (lethal ? .015 : .012)
+      p.life = .17+Math.random()*.18
       p.spot = i%8===0
     }
     active = 1
-    pool(point.x+.17*path.x, point.z+.17*path.z, lethal ? 1.3 : .52)
+    pool(point.x-.07*path.x, point.z-.07*path.z, lethal ? .64 : .42)
   }
   function update(dt) {
     mist.update(dt)
+    mark.update(dt)
     if(!active) return
     let n = 0
     for(const p of particles) {

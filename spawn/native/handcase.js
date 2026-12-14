@@ -1,6 +1,7 @@
+import { cases, caseMarks } from '../../shared/case-marks.js'
 import { build, material } from 'lib/mesh'
 export { attributes } from 'lib/mesh'
-export const schema = { kind: ['health', 'ammo', 'scatter', 'carbine'] }
+export const schema = { kind: ['health', 'ammo', 'scatter', 'carbine', 'pistol', 'knife', 'sword', 'sledge', 'ak', 'deagle'] }
 export const local = true
 export const pointerEvents = 'none'
 export const surfaces = {}
@@ -11,8 +12,8 @@ export const shader = material(surfaces, textures)
 // matching marks make supplies identifiable from either side of the road.
 export function mesh(m,lod,thing){
   const type=thing.handcase.kind
-  const medicine=type==='health',ammo=type==='ammo'
-  const hue=medicine?24:ammo?93:type==='scatter'?49:183
+  const medicine=type==='health'
+  const {hue,width,height}=cases[type]
   build(m,g=>{
     g.roughness(.72)
     g.metalness(.26)
@@ -39,19 +40,16 @@ export function mesh(m,lod,thing){
     g.emissive(.83,.145,hue,.86)
     for(const side of [-1,1]){
       const z=side*.465
-      if(medicine){
-        g.box([-.039,-.296,z-.014],[.039,.175,z+.014],.009)
-        g.box([-.14,-.131,z-.015],[.14,.017,z+.015],.009)
-      }else if(ammo){
-        for(let i=-1;i<=1;i++)g.box([.094*i-.026,-.245,z-.013],[.094*i+.026,.105,z+.013],.009)
-      }else{
-        g.box([-.185,-.087,z-.015],[.185,.013,z+.015],.009)
+      const lip=side*.471
+      g.box([-.275,.37-.006/height,lip-.007],[.275,.37+.006/height,lip+.007],.004)
+      for(const [x,y,w,h] of caseMarks(type)){
+        const cx=x*side
+        g.box([cx-w/2,y-.045-h/2,z-.014],[cx+w/2,y-.045+h/2,z+.014])
       }
       g.box([side*.48-.012,.27,-.24],[side*.48+.012,.4,.24],.009)
     }
-    if(medicine){
-      g.box([-.045,.493,-.185],[.045,.5,.185],.002)
-      g.box([-.135,.493,-.059],[.135,.5,.059],.002)
+    for(const [x,y,w,h] of caseMarks(type)){
+      g.box([x-w/2,.493,(-y-h/2)*height/width],[x+w/2,.5,(-y+h/2)*height/width])
     }
   },surfaces,textures)
 }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse } from 'yaml'
+import { equipment } from '../shared/campaign.js'
 import { plan, diff, starter } from './build.mjs'
 import { media, projectFile } from './files.mjs'
 
@@ -8,6 +9,11 @@ test('build is deterministic, references exactly the shipped media, and contains
   const first = await plan()
   assert.equal(first.hash, (await plan()).hash)
   const game = [...first.files.values()].join('\n')
+  const display = first.files.get('hud.js')
+  for (const item of Object.values(equipment)) {
+    assert.ok(display.includes(item.label), 'Missing HUD label ' + item.label)
+  }
+  assert.doesNotMatch(game, /['"](?:Carbine|Pistol|Scattergun|Arc thrower|Digit4|KeyQ)['"]/)
   assert.ok(first.assets.length >= 31)
   assert.equal(new Set(first.assets.map(file => file.cdn)).size, first.assets.length)
   for (const file of first.assets) {

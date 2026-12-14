@@ -1,11 +1,10 @@
 import './interface.css'
-import {equipment} from '../shared/campaign.js'
+import {createReadout, waveLabel} from '../shared/hud.js'
 
 const icons = {
   headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2Zm18 0a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z',
   lamp: 'M4 9h9l4-3h3v12h-3l-4-3H4ZM17 7v10M8 12h2',
-  crouch: 'M13 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 20h6l-3-6 4-6 3 4h6M7 14h8l2 6',
-  knife: 'm3 21 5-5m-3-3 6 6m-4-4L19 3h2c0 4-2 8-5 10l-6 4'
+  crouch: 'M13 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 20h6l-3-6 4-6 3 4h6M7 14h8l2 6'
 }
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`
 const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
@@ -16,11 +15,10 @@ const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="tru
 const bindings = [
   ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
   ['Jump', 'Space'], ['Break grab', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
-  ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Pistol / Knife', '1 / 2'],
-  ['Scattergun / Carbine', '3 / 4'], ['Switch weapon', 'Q'], ['Check status', 'Hold Tab'],
+  ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Ranged slot 1', '1'],
+  ['Ranged slot 2', '2'], ['Melee slot', '3'], ['Check status', 'Hold Tab'],
   ['Toggle sound', 'M'], ['Toggle HUD', 'H']
 ]
-const weapons = Object.keys(equipment)
 const button = (id, label, extra = '') =>
   `<button type="button" data-action="${id}" class="af-item"><span>${label}</span>${extra}</button>`
 const label = text => `<div class="af-label">${radiation}<span>${text}</span></div>`
@@ -51,6 +49,7 @@ const persistent = `
     <div class="af-hit" hidden></div>
     <div class="af-prompt" role="status" hidden><kbd></kbd><span></span></div>
     <div role="status" class="af-notice">
+      <div class="af-warning" hidden></div>
       <div class="af-incoming" hidden><span></span><strong></strong></div>
       <div class="af-message"></div>
     </div>
@@ -59,10 +58,12 @@ const persistent = `
       <span class="af-torch" aria-label="Flashlight on">${icon('lamp')}</span>
       <span class="af-low" aria-label="Crouched">${icon('crouch')}</span>
     </div>
+    <ol class="af-slots" aria-label="Weapon slots" hidden>
+      ${[1,2,3].map(n=>`<li><kbd>${n}</kbd><span></span></li>`).join('')}
+    </ol>
     <div class="af-inventory">
       <div class="af-reload"></div>
       <div class="af-ammo"><span class="af-loaded"></span><span class="af-reserve"></span></div>
-      <div class="af-weapon">${icon('knife')}<kbd></kbd><span></span></div>
     </div>
   </div>
   <div class="af-grab" role="alert" hidden>
@@ -126,7 +127,8 @@ export function createInterface(ctx) {
   const screen = get('screen'), panel = get('panel'), hud = get('hud'), grab = get('grab')
   const ui = Object.fromEntries([...hud.querySelectorAll('[class]')].map(el => [el.className.slice(3), el]))
   const key = ui.prompt.querySelector('kbd'), prompt = ui.prompt.querySelector('span')
-  const slot = ui.weapon.querySelector('kbd'), weapon = ui.weapon.querySelector('span')
+  const readout = createReadout()
+  let previousSlots
   const waveBar = ui.progress.firstElementChild
   let mode, page, active, hudEnabled = true, lastPrompt, lastScore, dragHint = true
   let hitTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
@@ -265,6 +267,7 @@ export function createInterface(ctx) {
   document.addEventListener('fullscreenchange', settings)
 
   function event(name, data = {}) {
+    readout.event(state, name)
     if (name === 'mode') syncMode()
     if (name === 'start') {
       previousBest = state.bestScore || 0
@@ -306,26 +309,32 @@ export function createInterface(ctx) {
     show(ui.gain, gainTime > 0)
   }
 
-  function notices(s) {
+  function notices(s, warning) {
     if (lastPrompt !== s.prompt) {
       lastPrompt = s.prompt
-      const match = s.prompt.match(/^([A-Z]+)\s*·\s*(.+)$/)
+      const match = s.prompt.match(/^([A-Z0-9]+)\s*·\s*(.+)$/)
       show(key, match)
       text(key, match?.[1] || '')
       text(prompt, match?.[2] || s.prompt)
     }
     show(ui.prompt, !s.grabbed && s.prompt)
-    const incoming = s.waveTime < 2.6 && !s.message && !s.grabbed
+    show(ui.warning, warning)
+    if (warning) {
+      text(ui.warning, warning.text)
+      ui.warning.classList.toggle('urgent', !!warning.urgent)
+    }
+    const special = s.wave === 2 || s.wave % 4 === 0
+    const incoming = s.waveTime < 2.6 && (special || !s.message) && !s.grabbed && !warning
     show(ui.incoming, incoming)
     if (incoming) {
-      text(ui.incoming.firstElementChild, s.wave === 1 ? 'Hollow Creek' : 'More infected')
+      text(ui.incoming.firstElementChild, waveLabel(s.wave))
       text(ui.incoming.lastElementChild, 'Wave ' + two(s.wave))
     }
     // Some embedded browsers deny pointer lock. Explain the drag fallback once.
     if (s.time >= 5.6 || document.pointerLockElement) dragHint = false
     const drag = dragHint && s.time > 2.6 && !s.prompt
-    text(ui.message, s.grabbed ? '' : s.message || (drag ? 'Drag to look · Click to attack' : ''))
-    show(ui.tip, !classic && !peek && !drag && !s.grabbed && !s.prompt && !s.message && s.time < 4.5)
+    text(ui.message, s.grabbed || warning || incoming ? '' : s.message || (drag ? 'Drag to look · Click to attack' : ''))
+    show(ui.tip, ui.slots.hidden && !warning && !drag && !s.grabbed && !s.prompt && !s.message && s.time < 4.5)
   }
 
   function contextual(el, remaining) {
@@ -335,6 +344,7 @@ export function createInterface(ctx) {
 
   function update(dt) {
     syncMode()
+    const view = readout.update(state)
     // Leave the camera fall unobstructed until the player hits the ground.
     if (mode === 'dead' && screen.hidden && (state.reducedMotion || (state.deathElapsed ?? Infinity) >= 1.05)) {
       show(screen, true)
@@ -353,10 +363,22 @@ export function createInterface(ctx) {
     contextual(ui.round, Math.max(status, nextWave <= 4 ? nextWave : 0))
     contextual(ui.tally, Math.max(status, s.wave > 1 ? 2.6 - s.waveTime : 0))
     contextual(ui.indicators, status)
-    contextual(ui.inventory, s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
+    contextual(ui.slots, s.grabbed ? 0 : Math.max(status, view.slotTime, s.prompt.includes('→') ? 1 : 0))
+    if (view.slots !== previousSlots) {
+      previousSlots = view.slots
+      for (const item of view.slots) {
+        const row = ui.slots.children[item.number - 1]
+        text(row.lastElementChild, item.label)
+        row.toggleAttribute('data-selected', item.selected)
+        row.toggleAttribute('data-held', item.held)
+        row.toggleAttribute('data-empty', !item.id)
+        row.setAttribute('aria-label', `Slot ${item.number}, ${item.label}${item.held ? ', equipped' : ''}`)
+      }
+    }
+    contextual(ui.inventory, view.melee || s.grabbed ? 0 : s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
     ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && s.ammo > 0 && s.ammo <= s.capacity * .25)
     counters(s)
-    notices(s)
+    notices(s, view.warning)
     show(ui.hit, classic && hitTime > 0 && !s.grabbed)
     show(ui.reticle, classic && !s.grabbed)
     const spread = s.aiming ? 0 : 6 + (s.running ? 5 : s.moving ? 2 : 0) + Math.round(kick * 54)
@@ -367,13 +389,6 @@ export function createInterface(ctx) {
     }
     show(ui.torch, s.flashlight)
     show(ui.low, s.crouching)
-    const knife = s.weapon === 'knife'
-    if (ui.inventory.dataset.weapon !== s.weapon) {
-      ui.inventory.dataset.weapon = s.weapon
-      text(slot, weapons.indexOf(s.weapon) + 1)
-      text(weapon, equipment[s.weapon].label)
-    }
-    show(ui.ammo, !knife)
     text(ui.loaded, s.ammo)
     text(ui.reserve, s.reserve)
     text(ui.reload, s.reloading && !s.grabbed ? 'Reloading' : '')

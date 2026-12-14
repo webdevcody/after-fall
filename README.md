@@ -23,8 +23,7 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | Walk, sprint, crouch | WASD, hold Shift, hold C or Ctrl |
 | Jump or shove | Space |
 | Attack, aim, reload | Left click, hold right click or Option/Alt or Z, R |
-| Pistol, knife, scattergun, carbine | 1, 2, 3, 4 |
-| Cycle acquired items | Q |
+| Equipment | 1 or 2 for either gun, 3 for melee |
 | Collect supplies | E |
 | Flashlight, sound, HUD | F, M, H |
 | Check status | Hold Tab |
@@ -38,10 +37,12 @@ When grabbed, press **Space once** to push the infected away. The same press can
 
 ## Stay alive
 
-- Find the scattergun under the gas station canopy and the carbine near the northern checkpoint. Collect either again to replenish it. Ammo resupplies all acquired ranged items. Supply cases, medical kits and equipment reappear after 22, 36 and 42 seconds respectively.
+- You start with an empty first slot, a Glock in slot 2 and a knife in slot 3. Either of the first two slots can hold any gun, including the Shotgun, M4A1, AK-47 and Desert Eagle. Find a sword or sledgehammer to replace the knife.
+- Walk up to a case and check the prompt before pressing **E**. Your first gun pickup fills the empty slot. With both slots full, press **1** or **2** to choose what to replace. While holding melee, the last selected gun slot is used. Your old item stays on the case until someone takes it or the original pickup returns.
+- An ammo case supplies both guns. Ammo, medical kits and equipment return after 22, 36 and 42 seconds respectively.
 - Every wave lasts 45 seconds. The arrival rate climbs during each wave and each new wave starts at a higher rate than the previous one started. Infected carry over. The next wave begins on the clock even when the street is crowded.
 - Up to 22 infected can be active. At capacity the game can recycle distant, unseen pursuers into new approaches. If none can be moved safely, it keeps only one pending arrival.
-- A walker scores 100 points and a mutant scores 175. Critical hits that finish an enemy add 50 and knife eliminations add 75. Surviving a wave adds 250 times the completed wave number.
+- Runners appear from wave 2. Expect a boss every fourth wave. Walkers score 100 points, runners 125, mutants 175 and bosses 750. Critical hits that finish an enemy add 50 and melee eliminations add 75. Surviving a wave adds 250 times the completed wave number.
 - When a run ends, your best score and highest wave are stored in this browser. If browser storage is blocked, they last for the current tab. **Try again** starts fresh.
 
 ## Repository layout
@@ -65,6 +66,16 @@ Both `https://example.com/` and `https://example.com/games/afterfall/` work. Kee
 Serve over HTTPS and return correct media types for JavaScript, CSS, WOFF2, MP3 and GLB. If you enforce a strict content security policy, permit same-origin requests, inline styles used by the HUD and loading screen, and `blob:` and `data:` image sources for embedded model textures and the favicon. Cache hashed files in `assets/` long-term and revalidate `index.html` and unversioned models and textures on releases.
 
 Only upload the contents of `dist/`. Keep source, editor tools and private credentials off the host. Scores and preferences use browser storage per origin, so two paths on the same hostname, scheme and port share them.
+
+### Railway static hosting
+
+Extract the verified ZIP into a fresh directory with `index.html` at its root. From that directory, use the [Railway website CLI](https://docs.railway.com/websites) with your existing service and environment. The following command deploys to production.
+
+```sh
+railway up . --website --project <project-id> --environment production --service <service-name> --path-as-root
+```
+
+Replace both placeholders first. Check the deployment and HTTPS address with `railway service status` and `railway domain list` for the same target. Only upload the static files. This manual workflow is independent of Spawn and does not enable GitHub auto-deployment.
 
 ## Local preview
 

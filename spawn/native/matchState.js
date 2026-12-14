@@ -1,6 +1,6 @@
 import { layout } from './assets.js'
 import { createMatch } from '../run.js'
-import { colors, command, writeSeat, writeEnemy, seatStride, enemyStride } from './wire.js'
+import { colors, stockTypes, command, writeSeat, writeEnemy, seatStride, enemyStride } from './wire.js'
 
 // This property lives on the single encounter in match.yml. Only Spawn's
 // room device writes it. Joining a running encounter reads a full frame,
@@ -8,7 +8,7 @@ import { colors, command, writeSeat, writeEnemy, seatStride, enemyStride } from 
 export const server = true
 export const schema = {
   blue: 'player', amber: 'player', green: 'player', pink: 'player',
-  seats: 'f32[288]', infected: 'f32[1080]', stock: 'f32[16]',
+  seats: 'f32[288]', infected: 'f32[1080]', stock: 'f32[16]', stockType: 'u8[16]',
   count: 'u8', round: 'u32', frame: 'u32'
 }
 
@@ -83,8 +83,9 @@ export function step(t, dt) {
     if (sample !== shared.infected[i]) shared.infected[i] = sample
   }
   for (let i = 0; i < match.supplies.length; i++) {
-    const at = match.supplies[i].readyAt
-    if (Number.isFinite(at)) shared.stock[i] = at
+    const p = match.supplies[i]
+    if (Number.isFinite(p.readyAt)) shared.stock[i] = p.readyAt
+    shared.stockType[i] = stockTypes.indexOf(p.type)
   }
   shared.stock[15] = invalid
   shared.count = count

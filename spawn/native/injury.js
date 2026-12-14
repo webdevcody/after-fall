@@ -1,8 +1,16 @@
-export const schema = { lost: 'u8', piece: 'u8', style: 'u8' }
+export const schema = { lost: 'u8', piece: 'u8', style: 'u8', role: 'u8', charge: 'f32' }
 export const local = true
 
 export function styleOf(e) {
-  return e.mutant ? 8 : e.id & 7
+  return e.mutant ? 8 : e.role === 'runner' ? (e.id % 2 ? 6 : 2) : e.id & 7
+}
+
+// Stored models are scaled against the whole file, including hidden outfits.
+export const modelHeight = e => e.mutant ? 2.02043 : 1.87128
+
+export function appearance(e, lost = 0, piece = 0) {
+  const role = e.role === 'boss' ? 2 : e.role === 'runner' ? 1 : 0
+  return { lost, piece, role, charge: 0, style: styleOf(e) }
 }
 
 // One GLB per species. The material mask shows just the removed part on a
@@ -20,15 +28,15 @@ export function detach(e, bit, time) {
   const arm = bit < 4, side = (bit === 1 || bit === 4) ? 1 : -1
   const scale = e.scale
   const data = {
-    at: [1, e.x, e.y, e.z], size: [.72 * scale, scale * (e.mutant ? 1.811 : 1.8), .65 * scale],
-    rotation: [0, Math.PI + e.yaw, 0], passable: true, injury: { lost: 0, piece: bit, style: styleOf(e) }
+    at: [1, e.x, e.y, e.z], size: [.72 * scale, scale * modelHeight(e), .65 * scale],
+    rotation: [0, Math.PI + e.yaw, 0], passable: true, injury: appearance(e, 0, bit)
   }
   const thing = e.mutant ? spawn({ ...data, mutant: true }) : spawn({ ...data, walker: true })
   const outward = side * (arm ? .41 : .16) * scale
   const cs = cos(e.yaw), sn = sin(e.yaw)
   const nearGround = e.crawling && time - e.crawlAt > .56
   fragments.push({
-    thing, arm, side, scale, yaw: e.yaw, elapsed: 0,
+    thing, arm, side, scale, height: modelHeight(e), yaw: e.yaw, elapsed: 0,
     x: e.x + cs * outward, y: e.y + (nearGround ? .25 : arm ? 1.08 : .38) * scale,
     z: e.z - sn * outward, vx: e.vx * .38 + side * .73 * cs,
     vy: arm ? 1.7 : 1.2, vz: e.vz * .38 - side * .73 * sn,
@@ -80,6 +88,6 @@ export function updateParts(layout, dt) {
     thing.rotation.x = -pitch
     thing.rotation.y = Math.PI + yaw
     thing.rotation.z = -roll
-    if (f < 1) thing.size.y = s * 1.8
+    if (f < 1) thing.size.y = s * p.height
   }
 }

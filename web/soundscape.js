@@ -3,6 +3,7 @@ import {playerSounds} from './audio/actions.js'
 import {between, createMixer, loadRecordings, shelterAt} from './audio/mixer.js'
 import {createPerspective} from './audio/perspective.js'
 import {createPulse} from '../shared/trauma.js'
+import {cueGain, impactCue} from '../shared/cues.js'
 
 export function createSoundscape(ctx) {
   const {state} = ctx
@@ -84,7 +85,8 @@ export function createSoundscape(ctx) {
     const position = data.enemyPosition ?? data.position
     const mutant = data.kind === 'mutant'
     if (!voices.has(position)) voices.set(position, between(.84,1.16))
-    const rate = voices.get(position) * (mutant ? .66 : 1) * between(.95,1.05)
+    const register = data.role === 'boss' ? .53 : data.role === 'runner' ? 1.22 : mutant ? .66 : 1
+    const rate = voices.get(position) * register * between(.95,1.05)
     // Stop all registers of this actor together if its cry is interrupted.
     mixer.stop(position)
     const params = {rate, position, delay, range:4.6, group:position}
@@ -157,12 +159,14 @@ export function createSoundscape(ctx) {
         break
       case 'wave': ambience?.wave(data.wave); break
       case 'lightning': ambience?.lightning(position); break
-      case 'shot': mixer.duck(data.weapon === 'carbine' ? .32 : .61); break
+      case 'shot': mixer.duck(data.weapon === 'ak' || data.weapon === 'carbine' ? .32 : .61); break
       case 'grab': mixer.duck(.52); break
       case 'hit': {
         if (growl?.data.position === data.enemyPosition) growl = null
         if (!allow('hit', .076)) break
-        play('impact', .42, {rate:between(.76,.99), position, delay:.031, range:6})
+        const accent = impactCue[data.weapon]
+        if (accent) play(accent, cueGain[accent], {rate:between(.92,1.06), position, range:6})
+        play('impact', accent ? .28 : .42, {rate:between(.76,.99), position, delay:.031, range:6})
         if (data.weapon === 'knife') play('slice', .42, {rate:between(.91,1.03), position})
         if (data.headshot) play('snap', .34, {position, delay:.043, range:7})
         if (!data.killed && allow('pain',.22)) voice('pain', data, .32, .056)
@@ -177,6 +181,33 @@ export function createSoundscape(ctx) {
         break
       case 'growl':
       case 'aggro': growl = nearest(growl,data,name,17); break
+      case 'runnerRush':
+        if (allow('rush',.21)) {
+          if (growl?.data.position === position) growl = null
+          voice('alert',data,.31)
+          play('rush',cueGain.rush,{position,range:10,group:position})
+        }
+        break
+      case 'bossArrival':
+        // The double call carries over the whole arena. The lower voice
+        // locates its source even if the player's view faces away.
+        play('arrival',cueGain.arrival,{bed:true})
+        voice('groan',data,.61)
+        break
+      case 'bossWindup':
+        if (growl?.data.position === position) growl = null
+        voice('attack',data,.45)
+        play('windup',cueGain.windup,{position,range:6,group:'windup'})
+        break
+      case 'bossCancel':
+        mixer.stop('windup')
+        if (position) mixer.stop(position)
+        break
+      case 'bossShock':
+        mixer.stop('windup')
+        mixer.duck(.45)
+        play('shock',cueGain.shock,{position,range:9})
+        break
       case 'enemyAttack':
         if (growl?.data.position === position) growl = null
         if (allow('attack',.27)) voice('attack',data,.4)

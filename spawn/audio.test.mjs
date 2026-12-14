@@ -11,6 +11,7 @@ const source = readFileSync(new URL('./native/audio.js', import.meta.url), 'utf8
 const adapter = source.replace("import { sound } from 'lib/sound'",
   'let sound; export function install(fn) { sound = fn }')
   .replace('../../shared/trauma.js', new URL('../shared/trauma.js', import.meta.url).href)
+  .replace('../../shared/cues.js', new URL('../shared/cues.js', import.meta.url).href)
 const { install, audio, mix } = await import('data:text/javascript,' + encodeURIComponent(adapter))
 const calls = []
 install((path, where, options) => {
@@ -227,4 +228,103 @@ test('simultaneous contacts and growls use the matching world positions', () => 
   tick()
   assert.deepEqual(latest('hit').where,[1,3.2,.97,3.8])
   assert.deepEqual(latest('growl').where,[1,1,0,3])
+})
+
+test('a successful pickup plays one signature even when it auto-equips', () => {
+  const {state,tick} = multiplayer()
+  state.pickupAt = state.weaponAt = -100
+  tick()
+  for (const [type,name] of [['sword','gear'],['ammo','ammo'],['health','aid'],['ak','gear'],['deagle','gear']]) {
+    state.pickupType = type
+    state.pickupAt = state.time
+    if (name==='gear') {
+      state.weapon = type
+      state.weaponAt = state.time
+    }
+    const n = calls.length
+    tick()
+    tick()
+    assert.deepEqual(calls.slice(n).map(v=>v.name),[name])
+    assert.equal(latest(name).where,undefined)
+  }
+  assert.notEqual(played('gear')[0].rate,played('gear')[1].rate)
+  state.weapon = 'knife'
+  state.weaponAt = state.time
+  tick()
+  assert.equal(played('swap').length,1)
+})
+
+test('melee swishes, contact accents and ranged cues are independent', () => {
+  const {state, ally, tick} = multiplayer()
+  for (const weapon of ['sword','sledge']) {
+    state.weapon = ally.weapon = weapon
+    state.swingAt = ally.swingAt = state.time
+    tick()
+    assert.equal(played(weapon).length,2)
+    assert.ok(!played(weapon)[0].where && played(weapon)[1].where)
+    assert.equal(played(weapon+'hit').length,0)
+    state.hitAt = state.time
+    tick()
+    tick()
+    assert.equal(played(weapon+'hit').length,1)
+  }
+  for (const weapon of ['ak','deagle']) {
+    state.weapon = ally.weapon = weapon
+    state.shotAt = ally.shotAt = state.hitAt = state.time
+    tick()
+    tick()
+    assert.equal(played(weapon).length,2)
+    assert.ok(!played(weapon)[0].where && played(weapon)[1].where)
+  }
+})
+
+test('threat cues fire once per event and only completed shocks land', () => {
+  const {game,state,tick} = multiplayer()
+  const runner = {id:18, role:'runner', x:4,y:0,z:1,hp:50,rushAt:state.time+.01}
+  const boss = {id:19, role:'boss', x:2,y:0,z:-3,hp:420, action:'walk',speed:.75}
+  game.enemies.push(runner,boss)
+  tick()
+  tick()
+  assert.equal(played('arrival').length,1)
+  assert.equal(played('rush').length,1)
+  assert.deepEqual(latest('rush').where,[1,4,0,1])
+  runner.rushAt = -100
+  const windup = () => Object.assign(boss,{action:'lunge',style:'shock',
+    actionAt:state.time+.01, impact:state.time+.93, until:state.time+2.01})
+  windup()
+  tick()
+  assert.ok(!latest('rush').playing)
+  assert.ok(latest('windup').playing)
+  boss.action = 'hit'
+  tick()
+  assert.ok(!latest('windup').playing)
+  for(let i=0;i<60;i++) tick()
+  assert.equal(played('shock').length,0)
+  windup()
+  for(let i=0;i<60;i++) tick()
+  assert.equal(played('windup').length,2)
+  assert.equal(played('shock').length,1)
+  assert.equal(played('swipe').length,0)
+  mix(null,0)
+  mix(game,0)
+  assert.equal(played('arrival').length,1)
+  assert.equal(played('shock').length,1)
+})
+
+test('actual arena collection distinguishes a new item from its later ammo refill', () => {
+  const {game,tick} = start()
+  const item=game.supplies.find(p=>p.type==='scatter')
+  game.feet.x=item.x
+  game.feet.z=item.z
+  tick({pressed:{collect:true}})
+  assert.equal(game.state.pickupType,'scatter')
+  assert.equal(played('gear').length,1)
+  assert.equal(played('swap').length,0)
+  for(let i=0;i<32;i++) tick()
+  item.readyAt=item.refillAt=0
+  tick({pressed:{collect:true}})
+  assert.equal(game.state.pickupType,'ammo')
+  assert.equal(played('gear').length,1)
+  assert.equal(played('ammo').length,1)
+  assert.equal(played('pickup').length,0)
 })

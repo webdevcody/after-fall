@@ -4,6 +4,7 @@ import {createBodyPhysics} from '../shared/actors/body-physics.js'
 import {createSeverance} from './severance.js'
 import {crawlDriver} from '../shared/actors/crawl.js'
 import {maxEnemies as livingLimit} from '../shared/director.js'
+import {threatProfile} from '../shared/threats.js'
 
 // Live slots and fallen bodies share room. Even if the wave director switches
 // species completely, the retained rigs and shadow buffers have a hard bound.
@@ -17,7 +18,7 @@ export function infectedPool(ctx,group,fx) {
   const slots=[], models=new Map(), wardrobe=new Map()
   const probe=new T.Vector3(), grain=infectionGrain()
   const sun=scene.children.find(o=>o.isDirectionalLight)
-  let shadows=false,disposed=false,serial=0,loaded=false
+  let shadows=false,disposed=false,serial=0,loaded=false,walkerCount=0
   function allocate(kind) {
     const mutant=kind==='mutant', root=new T.Group(),id=slots.length
     const scale=(mutant ? 1.116 : 1)+sin(7.18*id+2)*.04
@@ -25,11 +26,11 @@ export function infectedPool(ctx,group,fx) {
     root.visible=false
     group.add(root)
     const a={
-      kind,id,mutant,root,scale,position:root.position,style:(id+1)%5,
+      kind,id,mutant,root,scale,baseScale:scale,position:root.position,style:mutant?0:++walkerCount%8,
       hp:0,lost:0,crawling:false,radius:mutant ? .298 : .252,
       waypoint:new T.Vector3(),push:new T.Vector3(),sequence:0,generation:0
     }
-    a.body=infectedBody(a,models.get(kind),grain,level.height,wardrobe)
+    a.body=infectedBody(a,models.get(kind),grain,level.height,wardrobe,level.lightActor)
     level.lightActor?.(root)
     a.physics=createBodyPhysics(a,a.body.bones,level)
     a.sever=createSeverance(a,a.body.bones,level,group)
@@ -47,7 +48,7 @@ export function infectedPool(ctx,group,fx) {
     models.set(kind,model)
   })).then(()=>{
     if(disposed) return
-    // Prepare one of each clothing variation while the level is loading.
+    // Prepare enough bodies for the first wave while the level loads.
     for(let i=0;i<5;i++) allocate('zombie')
     allocate('mutant')
     loaded=true
@@ -58,9 +59,12 @@ export function infectedPool(ctx,group,fx) {
     a.hp=0
     fx.shade(a.id,0,0,0,0,0)
   }
-  function spawn(x,z,kind,replace) {
+  function spawn(x,z,requested,replace) {
+    if(!['zombie','mutant','runner','boss'].includes(requested))return null
+    const profile=threatProfile(requested,ctx.state.wave??1,serial+1)
+    const mutant=profile.mutant,kind=mutant?'mutant':'zombie'
     if(!loaded || disposed || !models.has(kind) || !Number.isFinite(x+z)) return null
-    const player=camera.position,mutant=kind==='mutant'
+    const player=camera.position
     if(hypot(player.x-x,player.z-z)<3.2) return null
     probe.set(x,level.height(x,z),z)
     ctx.move(probe,0,0,mutant ? .298 : .252)
@@ -94,7 +98,23 @@ export function infectedPool(ctx,group,fx) {
     a.position.copy(probe)
     a.root.rotation.set(0,atan2(player.x-x,player.z-z)+seed*.46,0,'YXZ')
     a.root.visible=true
-    a.hp=mutant ? 132 : 64
+    const {role}=profile
+    const scale=role==='boss' ? profile.scale : role==='runner' ? a.baseScale*.94 : a.baseScale
+    a.role=role
+    a.damageScale=profile.damageScale
+    a.points=profile.points
+    a.hp=a.maxHp=profile.hp
+    a.shockReady=a.rushReady=0
+    a.rushAt=-100
+    if(scale!==a.scale) {
+      // The physical solver caches segment lengths in metres. Rebuild it
+      // only when reusing a slot across body sizes, never per animation.
+      a.physics?.dispose?.()
+      a.scale=scale
+      a.root.scale.set(scale*(role==='boss'?1.13:1+cos(18*a.id)*.044),scale,scale)
+      a.physics=createBodyPhysics(a,a.body.bones,level)
+      a.crawl=crawlDriver(a,a.body.bones,level.height)
+    }
     a.crawl.reset()
     a.crawling=false
     a.lost=0
@@ -106,11 +126,13 @@ export function infectedPool(ctx,group,fx) {
     // A particular actor favours one foot and one reaching arm. Retain
     // those traits through hits and recoveries, reroll them on reuse.
     a.lead=serial%2 ? 1 : -1
-    a.limp=serial%3===0 ? .88 : .13+.085*seed
-    a.baseSpeed=(mutant ? 1.63 : 1.31)+seed*.144-.118*a.limp
+    a.limp=role==='runner' ? .04 : serial%3===0 ? .88 : .13+.085*seed
+    a.baseSpeed=role==='boss'||role==='runner' ? profile.speed :
+      (mutant ? 1.63 : 1.31)+seed*.144-.118*a.limp
+    a.speed=a.baseSpeed
     a.asymmetry=a.lead*(.051+a.limp*.178)
-    a.rushAt=3.96+.93*cos(serial*3.69)
-    a.rushReady=serial%3!==0
+    a.rushRange=3.96+.93*cos(serial*3.69)
+    a.surgeReady=serial%3!==0
     a.rush=a.rushTime=0
     a.hunch=sin(serial*5.749)
     a.strikeSide=a.lead
@@ -145,16 +167,16 @@ export function infectedPool(ctx,group,fx) {
     }
     for(const model of models.values()) if(model) group.add(model.scene)
     models.clear()
-    wardrobe.clear()
     slots.length=0
     grain.dispose()
-    disposeGroup(group)
+    disposeGroup(group,wardrobe.values())
+    wardrobe.clear()
   }
   return {slots,ready,retire,spawn,updateShadows,dispose}
 }
 
-function disposeGroup(group) {
-  const resources=new Set()
+function disposeGroup(group,extras) {
+  const resources=new Set(extras)
   group.traverse(node=>{
     if(node.geometry) resources.add(node.geometry)
     if(node.skeleton) resources.add(node.skeleton)

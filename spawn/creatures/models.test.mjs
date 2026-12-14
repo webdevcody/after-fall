@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { AnimationMixer, LoopOnce, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { modelHeight } from '../native/injury.js'
 
 function glb(path) {
   const bytes = readFileSync(new URL(path, import.meta.url))
@@ -27,10 +28,13 @@ for (const name of ['walker', 'mutant']) {
   test(name + ' partitions every indexed surface once and supplies a skinned cap for each limb', () => {
     const parts = native.doc.meshes[0].primitives
     const original = source.doc.meshes[0].primitives
-    assert.equal(parts.length, name === 'mutant' ? 11 : 16)
+    const boxes = parts.map(p => native.doc.accessors[p.attributes.POSITION])
+    const extent = Math.max(...boxes.map(b => b.max[1])) - Math.min(...boxes.map(b => b.min[1]))
+    assert.ok(Math.abs(modelHeight({ mutant: name === 'mutant' }) - extent) < .001)
+    assert.equal(parts.length, name === 'mutant' ? 12 : 16)
     for (const [slot, part] of parts.entries()) assert.equal(part.material, slot)
     for (const [index, surface] of original.entries()) {
-      const visible = index ? parts.slice(9) : parts.slice(0, 5)
+      const visible = index ? parts.slice(9, 11) : parts.slice(0, 5)
       const count = visible.reduce((n, part) => n + native.doc.accessors[part.indices].count, 0)
       assert.equal(count, source.doc.accessors[surface.indices].count)
       for (const part of visible) assert.deepEqual(part.attributes, surface.attributes)
@@ -41,7 +45,13 @@ for (const name of ['walker', 'mutant']) {
       assert.equal(native.doc.accessors[a.JOINTS_0].count, native.doc.accessors[a.POSITION].count)
       assert.ok(native.doc.materials[cap.material].doubleSided)
     }
-    if (name === 'walker') {
+    if (name === 'mutant') {
+      const crest=parts[11]
+      assert.equal(native.doc.materials[crest.material].name,'Crest')
+      assert.ok(native.doc.accessors[crest.attributes.POSITION].max[1]>1.9)
+      assert.equal(native.doc.accessors[crest.attributes.JOINTS_0].count,
+        native.doc.accessors[crest.attributes.WEIGHTS_0].count)
+    } else {
       const styles = new Set()
       const atlases = new Set()
       for (const outfit of parts.slice(9)) {
@@ -128,6 +138,38 @@ for (const name of ['walker', 'mutant']) {
         }
         a.stop()
       }
+    }
+    const specials=name==='mutant'?{shock:2}:{jog:.7,sprint:.4}
+    for(const [key,seconds] of Object.entries(specials)) {
+      const clip=model.animations.find(a=>a.name===key)
+      assert.ok(clip && Math.abs(clip.duration-seconds)<.001)
+      for(const track of clip.tracks) {
+        const n=track.getValueSize(),values=track.values
+        if(key!=='shock') {
+          for(let i=0;i<n;i++)assert.ok(Math.abs(values[i]-values.at(i-n))<1e-5)
+        }
+        if(n===4)for(let i=4;i<values.length;i+=4) {
+          let dot=0
+          for(let j=0;j<4;j++)dot+=values[i+j-4]*values[i+j]
+          assert.ok(Math.abs(dot)>.91,key+' unstable joint '+track.name)
+        }
+      }
+      const animation=mixer.clipAction(clip).play()
+      if(key==='shock') {
+        mixer.setTime(.58)
+        assert.ok(position('HandL').y>position('Head').y+.25)
+        mixer.setTime(.92)
+        assert.ok(position('FingersL').y<.145)
+        for(const side of ['L','R'])assert.ok(Math.abs(position('Foot'+side).y-.104)<.014)
+      } else {
+        mixer.setTime(.1*seconds)
+        const old=position('FootL')
+        mixer.setTime(.4*seconds)
+        const current=position('FootL')
+        const stride=1.082*(key==='sprint'?1.47:1.31)
+        assert.ok(Math.abs(old.z-current.z-.3*stride)<.023)
+      }
+      animation.stop()
     }
   })
 }

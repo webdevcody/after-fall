@@ -1,15 +1,17 @@
+import { equipment, pickupPrompt } from '../run.js'
+
 // Numeric, bounded snapshots keep player messages out of the game protocol.
 // Field order on both ends comes from these tables. The room sends deltas,
 // so fixed slots do not need per-frame JSON or separate enemy RPCs.
 export const colors = ['blue', 'amber', 'green', 'pink']
 export const buttons = ['start', 'pause', 'fire', 'aim', 'jump', 'sprint', 'crouch', 'light', 'reload',
-  'collect', 'cycle', 'pistol', 'knife', 'scatter', 'carbine']
+  'collect', 'slot1', 'slot2', 'slot3']
 const modes = ['menu', 'playing', 'paused', 'dead']
-const items = ['pistol', 'knife', 'scatter', 'carbine']
-const prompts = ['', 'SPACE · Shove', 'E · Medical kit', 'E · Ammo', 'E · Scattergun', 'E · Carbine',
-  'E · Scattergun ammo', 'E · Carbine ammo']
+const items = ['pistol', 'knife', 'scatter', 'carbine', 'ak', 'deagle', 'sword', 'sledge']
+export const stockTypes = ['', 'health', 'ammo', ...items]
+const roles = ['walker', 'mutant', 'runner', 'boss']
 const actions = ['idle', 'walk', 'lunge', 'grab', 'shove', 'hit', 'fall']
-const strikes = ['grab', 'swipeL', 'swipeR', 'maul']
+const strikes = ['grab', 'swipeL', 'swipeR', 'maul', 'shock']
 const scalars = ['time', 'health', 'ammo', 'capacity', 'reserve', 'wave', 'waveTime', 'waveDuration',
   'waveProgress', 'score', 'kills', 'remaining', 'bestWave', 'bestScore', 'teamKills', 'teamWave',
   'teamActive', 'teamSize', 'respawnIn', 'speed', 'reloadDuration', 'roll', 'eye', 'deathElapsed',
@@ -82,13 +84,23 @@ export function writeSeat(data, seat, id, game) {
   data[i++] = c.fov
   data[i++] = modes.indexOf(s.mode)
   data[i++] = items.indexOf(s.weapon)
-  data[i++] = prompts.indexOf(s.prompt)
+  data[i++] = stockTypes.indexOf(s.promptType || '')
   for (const name of scalars) data[i++] = s[name] ?? 0
   for (const name of events) data[i++] = s[name] ?? -100
   let mask = 0
   for (let j = 0; j < flags.length; j++) if (s[flags[j]]) mask |= 1 << j
   data[i++] = mask
   for (const name of inertia) data[i++] = s.inertia?.[name] ?? 0
+  // A selected empty slot reserves a destination but does not swap hands.
+  // The authority therefore sends the three slots separately from s.weapon.
+  data[i++] = s.selectedSlot
+  data[i++] = s.lastGunSlot
+  data[i++] = stockTypes.indexOf(s.pickupType || '')
+  for (const item of s.slots) {
+    data[i++] = items.indexOf(item)
+    data[i++] = s.inventory[item]?.ammo ?? 0
+    data[i++] = s.inventory[item]?.reserve ?? 0
+  }
 }
 
 export function readSeat(data, seat, s) {
@@ -106,13 +118,25 @@ export function readSeat(data, seat, s) {
   s.fov = data[i++]
   s.mode = modes[data[i++]]
   s.weapon = items[data[i++]]
-  s.prompt = prompts[data[i++]] || ''
+  s.promptType = stockTypes[data[i++]] || ''
   for (const name of scalars) s[name] = data[i++]
   for (const name of events) s[name] = data[i++]
   const mask = data[i++]
   for (let j = 0; j < flags.length; j++) s[flags[j]] = !!(mask & (1 << j))
   s.inertia ??= {}
   for (const name of inertia) s.inertia[name] = data[i++]
+  s.selectedSlot = data[i++]
+  s.lastGunSlot = data[i++]
+  s.pickupType = stockTypes[data[i++]] || ''
+  s.slots = []
+  s.inventory = {}
+  for (let slot = 0; slot < 3; slot++) {
+    const item = items[data[i++]] || null
+    const ammo = data[i++], reserve = data[i++]
+    s.slots.push(item)
+    if (item) s.inventory[item] = { ammo, reserve, capacity: equipment[item].capacity }
+  }
+  s.prompt = s.grabbed ? 'SPACE · Shove' : s.promptType ? pickupPrompt(s, s.promptType) : ''
   return s
 }
 
@@ -124,6 +148,8 @@ export function writeEnemy(data, index, e) {
   data[i++] = e.variant ? 1 : 0
   data[i++] = actions.indexOf(e.action)
   data[i++] = strikes.indexOf(e.style)
+  data[i++] = roles.indexOf(e.role || (e.mutant ? 'mutant' : 'walker'))
+  data[i++] = e.rushAt ?? -100
 }
 
 export function readEnemy(data, index) {
@@ -131,10 +157,12 @@ export function readEnemy(data, index) {
   let i = index * enemyStride
   for (const name of infected) e[name] = data[i++]
   e.mutant = !!data[i++]
-  e.kind = e.mutant ? 'mutant' : 'walker'
+  e.kind = e.mutant ? 'mutant' : 'zombie'
   e.crawling = !!data[i++]
   e.variant = data[i++] ? '2' : ''
   e.action = actions[data[i++]]
   e.style = strikes[data[i++]] || 'grab'
+  e.role = roles[data[i++]] || (e.mutant ? 'mutant' : 'walker')
+  e.rushAt = data[i++]
   return e
 }

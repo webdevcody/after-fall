@@ -12,6 +12,27 @@ import {station} from './town/station.js'
 import {height,wetRoad} from './town/road.js'
 import {applyLight,bakeLight} from './irradiance.js'
 
+// A fresh list lets the standalone and native placement tests share the
+// same physical layout while each game owns its own dropped stock.
+export function supplySites(){
+  return [
+    {x:-13.32,z:11.67,type:'ammo'},
+    {x:-7.65,z:10,type:'scatter'},
+    {x:5.76,z:-16.84,type:'carbine'},
+    {x:5.56,z:6.6,type:'health'},
+    {x:-16.12,z:-8.7,type:'health'},
+    {x:16.47,z:15.1,type:'health'},
+    {x:-11.18,z:-17.94,type:'ammo'},
+    {x:6.26,z:21.14,type:'ammo'},
+    {x:16.32,z:-4.58,type:'ammo'},
+    // Show the long cases broadside to players approaching from the south.
+    {x:-2.71,z:18.62,type:'sword',heading:.61},
+    {x:-4.97,z:.72,type:'sledge',heading:1.31},
+    {x:18.26,z:-13.34,type:'ak',heading:-.178},
+    {x:1.79,z:14.41,type:'deagle',heading:-.28}
+  ]
+}
+
 export async function createTown({scene,camera}){
   const kit=await townKit(scene)
   const clock={value:0}
@@ -50,17 +71,7 @@ export async function createTown({scene,camera}){
       [-8.74,-15.31],[8.78,-18.59],
       [-.93,12.1],[-4.32,7.33],[1.5,3.92]
     ],
-    pickups:[
-      {x:-13.32,z:11.67,type:'ammo'},
-      {x:-7.65,z:10,type:'scatter'},
-      {x:5.76,z:-16.84,type:'carbine'},
-      {x:5.56,z:6.6,type:'health'},
-      {x:-16.12,z:-8.7,type:'health'},
-      {x:16.47,z:15.1,type:'health'},
-      {x:-11.18,z:-17.94,type:'ammo'},
-      {x:6.26,z:21.14,type:'ammo'},
-      {x:16.32,z:-4.58,type:'ammo'}
-    ],
+    pickups:supplySites(),
     update(dt,time){clock.value=time;kit.updateLamps(camera,time)},
     dispose(){releaseRoad();field.volume.dispose()}
   }

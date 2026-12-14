@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createViewmodel} from './viewmodel.js'
-import {playerState,equipment} from '../shared/campaign.js'
+import {cases,caseMarks} from '../shared/case-marks.js'
+import {playerState,equipment,isMelee} from '../shared/campaign.js'
 import {createPickupModel} from '../shared/models/arena-models.js'
 import {handMotion} from '../shared/hand-motion.js'
 
@@ -13,7 +14,7 @@ function fixture(t,weapon='pistol',survivors) {
   const gradient=()=>({addColorStop:noop})
   const paint={createLinearGradient:gradient,createRadialGradient:gradient,
     fillRect:noop,clearRect:noop,fillText:noop,translate:noop,rotate:noop,
-    save:noop,restore:noop,beginPath:noop,ellipse:noop,fill:noop,moveTo:noop,
+    save:noop,restore:noop,beginPath:noop,lineTo:noop,stroke:noop,ellipse:noop,fill:noop,moveTo:noop,
     bezierCurveTo:noop,quadraticCurveTo:noop,resetTransform:noop,drawImage:noop}
   const previous=Object.getOwnPropertyDescriptor(globalThis,'document')
   Object.defineProperty(globalThis,'document',{configurable:true,value:{
@@ -37,10 +38,11 @@ function fixture(t,weapon='pistol',survivors) {
   t.after(()=>vm.dispose())
   vm.update(.016)
   vm.render()
-  const sidearm=weapon==='pistol'
-  const model=overlay.getObjectByName('First-person '+(sidearm?'sidearm':weapon))
-  const halfWidth={pistol:2.195,scatter:3.955,carbine:3.085}[weapon]
-  const dots=model.children.find(o=>o.material?.isMeshBasicMaterial && o.geometry.attributes.color)
+  const sidearm=weapon==='pistol'||weapon==='deagle'
+  const model=overlay.getObjectByName('First-person '+(weapon==='pistol'?'sidearm':weapon))
+  if(isMelee(weapon))return {state,camera,eye,vm,overlay,model}
+  const halfWidth={pistol:2.195,scatter:2.67,carbine:2.76,ak:2.57,deagle:2.53}[weapon]
+  const dots=model.children.find(o=>o.material?.name==='Satin paint' && o.geometry.attributes.color)
   const near=new T.Box3(),far=new T.Box3()
   const points=dots.geometry.attributes.position
   for(let i=0;i<points.count;i++){
@@ -51,7 +53,7 @@ function fixture(t,weapon='pistol',survivors) {
   // Derive the long shell's center from the painted side panels.
   const box=new T.Box3()
   for(const mesh of model.children){
-    if(!mesh.isMesh)continue
+    if(mesh.material?.name!=='Painted exterior')continue
     const {position}=mesh.geometry.attributes
     for(let i=0;i<position.count;i++)if(Math.abs(Math.abs(position.getX(i))-halfWidth)<.000001){
       box.expandByPoint(new T.Vector3().fromBufferAttribute(position,i))
@@ -82,7 +84,7 @@ function fixture(t,weapon='pistol',survivors) {
   return {state,camera,frame,vm,overlay,model}
 }
 
-for(const id of ['pistol','scatter','carbine'])test(id+' projects toward screen center through motion and zoom',t=>{
+for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects toward screen center through motion and zoom',t=>{
   const {camera,state,frame,vm}=fixture(t,id)
   for(const [w,h] of [[1920,1080],[1280,960],[900,900],[660,1080],[2100,900]]){
     camera.position.set(.82,1.57,-16)
@@ -97,7 +99,7 @@ for(const id of ['pistol','scatter','carbine'])test(id+' projects toward screen 
       camera.rotation.set(1.28*Math.sin(i*.068),-.015*i,0,'YXZ')
       camera.position.x+=.021
       // The rendered flash starts in line. The subsequent kick is deliberate.
-      const dt=i===16?(id==='scatter'?.37:.24):1/60
+      const dt=i===16?(id==='scatter'||id==='deagle'?.37:.24):1/60
       const offset=frame(w,h,dt)
       if(i>=105&&i<125)assert.ok(offset<.001,'zoom markers missed by '+offset+' pixels')
     }
@@ -131,12 +133,17 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
 })
 
 test('world pickups are centered, small and inexpensive to draw',()=>{
-  for(const id of ['scatter','carbine']){
+  for(const id in equipment){
     const model=createPickupModel(id)
     const bounds=new T.Box3().setFromObject(model)
     assert.ok(bounds.getCenter(new T.Vector3()).length()<.001)
     const size=bounds.getSize(new T.Vector3())
-    assert.ok(size.z>.45&&size.z<.62&&size.z>size.y&&size.y>size.x)
+    const {length,width,scale}=cases[id]
+    assert.ok(size.z>.2&&size.z*scale<length&&size.x*scale<width,id)
+    assert.ok(size.z>size.y&&size.z>size.x,id)
+    for(const [x,y,w,h] of caseMarks(id)){
+      assert.ok(Math.abs(x)+w*.5<.27&&Math.abs(y)+h*.5<.4,id)
+    }
     assert.equal(model.children.length,2)
     const triangles=model.children.reduce((n,m)=>n+m.geometry.attributes.position.count/3,0)
     assert.ok(triangles<800)
@@ -186,4 +193,50 @@ test('inertia settles after a turn, tracks shared exertion and honors reduced mo
   state.moving=state.running=false
   for(let i=0;i<190;i++)motion.update(1/30)
   assert.ok(state.exertion<.1&&Math.abs(inertia.x)<.1)
+})
+
+for(const id of ['knife','sword','sledge'])test(id+' has three distinct arcs with a centered contact and recovery',t=>{
+  const {state,eye,vm,model,overlay}=fixture(t,id)
+  const {cadence,contact}=equipment[id]
+  const rest=model.parent.position.clone()
+  const support=overlay.getObjectByName('Support glove')
+  const hand=overlay.getObjectByName('Counterbalance hand')
+  assert.equal(support.visible,id==='sledge')
+  assert.equal(hand.visible,id!=='sledge')
+  const lead=new Set()
+  for(let i=0;i<3;i++){
+    vm.event('swing',{weapon:id,duration:cadence})
+    vm.update(.01)
+    vm.update(contact*.71)
+    lead.add(Math.round(model.parent.rotation.z*10))
+    vm.event('hit',{weapon:id})
+    vm.update(contact*.31)
+    vm.render()
+    const reach=id==='knife'?[17.9,16.45,17.22][i]:id==='sledge'?46.7:43.5
+    const center=model.localToWorld(new T.Vector3(0,reach,0)).project(eye)
+    assert.ok(Math.hypot(center.x,center.y)<1e-7,id)
+    vm.update(.056)
+    assert.ok(state.swingImpact>.5)
+    vm.update(cadence-contact-.055)
+    assert.ok(Math.abs(model.parent.position.y-rest.y)<1)
+    assert.ok(state.swingImpact<.001&&state.swingDrive<.001)
+  }
+  assert.equal(lead.size,3)
+})
+
+test('the heavy head stays clear of the center at rest and within the frame while lifting',t=>{
+  const {eye,model,vm}=fixture(t,'sledge')
+  const head=()=>model.localToWorld(new T.Vector3(0,46.7,0)).project(eye)
+  assert.ok(head().x>.16)
+  vm.event('swing',{weapon:'sledge',duration:equipment.sledge.cadence})
+  for(let i=0;i<28;i++){
+    vm.update(1/60)
+    vm.render()
+    const p=head()
+    assert.ok(Math.abs(p.y)<.8&&Math.abs(p.x)<.9)
+    for(const x of [-13.7,13.7])for(const z of [-5.38,5.38]){
+      const top=model.localToWorld(new T.Vector3(x,52.06,z)).project(eye)
+      assert.ok(top.y<.98,'windup edge '+top.y)
+    }
+  }
 })

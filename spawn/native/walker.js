@@ -18,6 +18,7 @@ fn keep(c: VertexOutput) -> bool {
   if (slot >= 9u && style != 8u) {
     return piece == 0u && slot == 8u + style;
   }
+  if (slot == 11u) { return piece == 0u && injury_role(c.thing) == 2.; }
   if (slot == 0u || slot == 9u) { return piece == 0u; }
   let bit = select(1u << ((slot - 1u) % 4u), 1u, slot == 10u);
   if (piece != 0u) { return piece == bit; }
@@ -54,10 +55,34 @@ fn fragment(c: VertexOutput) -> Lit {
       cloth *= mix(vec3f(1.), vec3f(.6) + 3.1 * shades[style], denim);
     }
   }
+  let role = injury_role(c.thing);
+  let warning = injury_charge(c.thing);
+  var glow = vec3f(0.);
+  if (role == 1. && slot >= 9u) {
+    cloth = mix(cloth, vec3f(.69, .077, .024) * (cloth.r + cloth.g + cloth.b), .73);
+    glow = vec3f(.113, .018, .002) * warning;
+  }
+  if (role == 2.) {
+    if (slot == 11u) {
+      let ridges = afNoise(c.uv * vec2f(2.9, 1.42));
+      let patina = afNoise(c.uv * vec2f(.35, .81));
+      let rough = ridges.x * .48 + ridges.y * .16 + patina.z * .36;
+      let seam = 1. - smoothstep(.004, .035, abs(.5 - patina.r));
+      let vein = smoothstep(.36, .93, c.uv.y) * (1. - abs(c.uv.x - .5)) * (.11 + .74 * rough) +
+        .21 * seam * smoothstep(.34, .69, patina.g);
+      let shell = mix(vec3f(.054, .012, .009), vec3f(.4, .19, .061),
+        smoothstep(.23, .93, .46 * c.uv.x + .54 * rough));
+      cloth = mix(shell, vec3f(.58, .14, .021), vein) * (.2 + rough * 1.35);
+      glow = vec3f(1.21, .31, .026) * vein * warning;
+    } else if (slot == 9u || slot == 10u) {
+      cloth *= vec3f(.81, .62, .42);
+      glow = cloth * vec3f(.75, .18, .009) * warning;
+    }
+  }
   let view = normalize(camera.at - c.at);
   let rim = 1. - clamp(dot(c.normal, view), 0., 1.);
   let sky = .65 + .35 * c.normal.y;
   let fill = (cloth * vec3f(.115, .141, .164) +
     (cloth + vec3f(.064)) * vec3f(.113, .171, .229) * rim * rim) * sky;
-  return Lit(cloth, c.at, c.normal, .69, 0., fill);
+  return Lit(cloth, c.at, c.normal, .69, 0., fill + glow);
 }`

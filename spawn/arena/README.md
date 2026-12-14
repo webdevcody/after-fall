@@ -2,6 +2,8 @@
 
 To refresh the native world after editing the browser scene, run `npm run dev` from the repository root and open `/spawn/arena/export.html` on the local Vite server. Download both files from that page. Replace `town.glb` and `layout.json` together here, then run `node --test spawn/arena/arena.test.mjs` and `npm run spawn -- plan`. Generation runs locally and never publishes a build.
 
+Supply cases and their contents are rendered separately. A change confined to `supplySites()` needs only the new `layout.json`. The map test compares every case position, type, heading and floor height against the browser level.
+
 Use the checked-in media for repeatable builds. Browser exports can pack images in different orders and rasterize text slightly differently. For a deliberate rebake, compare the placements, geometry and rendered signs before replacing the files.
 
 The exporter calls `createTown` once per page load. It packs the generated signage, tree bark, debris, worn paint, lighting and spatially varying wet-road roughness into a self-contained GLB. Vegetation and architecture are batched by material. The web renderer also applies dynamic water reflections, local haze and an irradiance volume. The native build uses a separate sky shader, weather effects, lamp rendering and shadows. It transfers light fixtures to an emissive palette and stores soft shadow footprints as data because the native GLB importer can turn alpha-blended contact shadows into solid patches.
@@ -14,7 +16,7 @@ Coordinates are in meters, with +Y up and -Z forward. The road is at y = 0. The 
 - `bounds` holds the playable rectangle as minimum X, minimum Z, maximum X and maximum Z. Each entry in `walls` and `floors` adds a fifth height value. Unlisted ground defaults to zero.
 - `obstacles` contains X, Z, radius and height. The navigation and pursuit code uses these circles and the wall rectangles.
 - `spawn` gives player X, Z and yaw in radians. `spawnPoints` gives potential enemy entry positions in X and Z.
-- `pickups` carries the location, supply type and supporting floor height. `landmarks` identifies prominent signs.
+- `pickups` carries the location, supply type, supporting floor height and optional case heading in radians. `landmarks` identifies prominent signs.
 - `contacts` contains X, Z, the two radii and rotation in radians for each shadow. The native module bakes these ellipses together with the walls and obstacles into a 1024 × 1024 texture at level initialization. Its red channel contains contact shadows, green stores height and blue contains soft occlusion from walls and vehicles. The lighting shader uses this field to shade pavement and interrupt lamp reflections in puddles.
 - `lights` records each practical light's position, sRGB tint, power, range, behavior and optional beam angle. The native adapter converts sRGB to OKLCH.
 

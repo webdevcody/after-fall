@@ -8,7 +8,8 @@ import {playerState,playerActions} from '../shared/campaign.js'
 import {director,pointsForKill,spawnPicker,waveAt,waveBonus} from '../shared/director.js'
 import {move,visible} from '../shared/navigation.js'
 import {createTown} from '../shared/arena/town.js'
-import {createPickups,supplies} from './routes.js'
+import {supplies,resetSupplies} from './routes.js'
+import {createPickups} from './pickup-models.js'
 import {createInterface} from './interface.js'
 import {createSurvivors} from './survivors.js'
 import {createViewmodel} from './viewmodel.js'
@@ -125,10 +126,7 @@ async function load(menu){
       ctx.pickups=createPickups(ctx.scene,level)
       ctx.level=level
     }
-    for(const p of ctx.pickups){
-      p.mesh.visible=!menu
-      p.readyAt=0
-    }
+    resetSupplies(ctx.pickups,!menu)
     worldTime=messageTime=state.skyFlash=0
     nextFlash=22
     flashTime=-10

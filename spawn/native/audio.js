@@ -1,9 +1,24 @@
 import { sound } from 'lib/sound'
 import { createPulse } from '../../shared/trauma.js'
+import { cueGain, pickupCue, equipmentPitch, impactCue } from '../../shared/cues.js'
 
 // Keep all playback on Spawn's game bus. The engine places street sounds in
 // space 1, including its own wall attenuation, while the recorder stays dry.
 const clips = {
+  sword: '@asset:spawn/audio/sword.mp3',
+  swordhit: '@asset:spawn/audio/swordhit.mp3',
+  sledge: '@asset:spawn/audio/sledge.mp3',
+  sledgehit: '@asset:spawn/audio/sledgehit.mp3',
+  ak: '@asset:spawn/audio/ak.mp3',
+  deagle: '@asset:spawn/audio/deagle.mp3',
+  aid: '@asset:spawn/audio/aid.mp3',
+  ammo: '@asset:spawn/audio/ammo.mp3',
+  gear: '@asset:spawn/audio/gear.mp3',
+  swap: '@asset:spawn/audio/swap.mp3',
+  rush: '@asset:spawn/audio/rush.mp3',
+  arrival: '@asset:spawn/audio/arrival.mp3',
+  windup: '@asset:spawn/audio/windup.mp3',
+  shock: '@asset:spawn/audio/shock.mp3',
   ambience: '@asset:spawn/audio/ambience.mp3',
   breath: '@asset:spawn/audio/breath.mp3',
   struggle: '@asset:spawn/audio/struggle.mp3',
@@ -30,6 +45,7 @@ const clips = {
 }
 
 const levels = {
+  ...cueGain,
   pistol:.71, scatter:.79, carbine:.52, knife:.42, reload:.52,
   kill:.44, hit:.38, bite:.43, shove:.5, growl:.53, wave:.39, pickup:.41
 }
@@ -38,6 +54,7 @@ const voices = []
 const pulse = createPulse()
 const allies = []
 let current, mode, wind, lungs, struggle, reload, heart, local, wave
+let boss, windup, swinging, warned, rushing, rushVoice
 let stride = 0, effort = 0, grounded = true, lastTime = -1
 let nextAttack = 0, nextFoot = 0, nextSwipe = 0, nextAllyStep = 0
 
@@ -65,6 +82,8 @@ function stopAll() {
   lungs?.stop(.025)
   struggle?.stop(.012)
   wind = lungs = struggle = reload = heart = local = null
+  boss = windup = swinging = rushing = rushVoice = null
+  warned = false
   allies.length = 0
   pulse.reset()
 }
@@ -84,14 +103,28 @@ function localEvents(game) {
   if (s.wave > 0 && wave !== s.wave) audio('wave')
   wave = s.wave
   if (occurred(s,prior,'shotAt',now)) audio(s.weapon)
-  if (occurred(s,prior,'swingAt',now)) audio('knife')
+  if (occurred(s,prior,'swingAt',now)) {
+    const heavy = s.weapon === 'sword' || s.weapon === 'sledge'
+    if (heavy) pending.delete('knife')
+    audio(heavy ? s.weapon : 'knife')
+  }
   if (occurred(s,prior,'shoveAt',now)) audio('shove')
   if (occurred(s,prior,'reloadAt',now)) audio('reload')
-  if (occurred(s,prior,'pickupAt',now)) audio('pickup')
+  const change = occurred(s,prior,'weaponAt',now)
+  if (occurred(s,prior,'pickupAt',now)) {
+    pending.delete('pickup')
+    const name = pickupCue(s.pickupType)
+    play(name,cueGain[name],equipmentPitch(s.pickupType))
+  } else if (change) play('swap',cueGain.swap,equipmentPitch(s.weapon))
   if (occurred(s,prior,'hurtAt',now)) audio('bite')
   if (occurred(s,prior,'growlAt',now)) {
     const source = game.enemies.find(e => e.id === s.growlId && e.hp > 0)
-    if (source) audio('growl', source)
+    if (source) {
+      if (source.role === 'runner' || source.role === 'boss') {
+        pending.delete('growl')
+        play('growl',levels.growl,source.role === 'boss' ? .61 : 1.31,source)
+      } else audio('growl',source)
+    }
   }
   const hit = occurred(s,prior,'hitAt',now), kill = occurred(s,prior,'killAt',now)
   if (hit || kill) {
@@ -100,6 +133,8 @@ function localEvents(game) {
       && (kill ? e.deathAt === s.killAt : e.hitAt === s.hitAt))
     const source = victim && Number.isFinite(victim.hitX)
       ? {x:victim.hitX, y:victim.hitY, z:victim.hitZ} : victim
+    const accent = impactCue[s.weapon]
+    if (accent) play(accent,cueGain[accent],1,source)
     audio(kill ? 'kill' : 'hit', source)
   }
 }
@@ -134,11 +169,12 @@ function teammates(game) {
     const source = {x, y:y+(member.crouching ? .83 : 1.32), z}
     if (shot && weapon !== 'knife' && levels[weapon]) play(weapon, .32*levels[weapon], 1, source)
     if (distance > 11) continue
-    if (swing) play('knife', .17, 1, source)
+    if (swing) play(weapon === 'sword' || weapon === 'sledge' ? weapon : 'knife', .17, 1, source)
     if (shove) play('shove', .17, 1, source)
     if (loading && member.reloading) {
       track.reload?.stop(.018)
-      track.reload = play('reload', .12, weapon === 'scatter' ? .78 : weapon === 'carbine' ? .89 : 1, source)
+      const rate = member.reloadDuration > 0 ? 1.65/member.reloadDuration : 1
+      track.reload = play('reload', .12, rate, source)
     }
     if (!member.grounded || !member.moving || member.grabbed || travel > 1.65) continue
     track.stride += travel
@@ -160,12 +196,24 @@ function teammates(game) {
 function contact(game) {
   const s = game.state
   let threat, swipe, nearest, closest = 8, attackDistance = 12, swipeDistance = 12
+  let giant, runner, nearestRush = 14, activeRush = false
   for (const actor of game.enemies) {
     if (actor.hp <= 0) continue
+    if (actor.role === 'boss') giant = actor
+    if (actor.role === 'runner') {
+      if (actor.id === rushing && actor.rushAt > 0) activeRush = true
+      if (warned && actor.rushAt > lastTime && s.time-actor.rushAt < .25) {
+        const d = Math.hypot(actor.x-game.feet.x, actor.z-game.feet.z)
+        if (d < nearestRush) {
+          nearestRush = d
+          runner = actor
+        }
+      }
+    }
     if (actor.action !== 'walk' && actor.action !== 'lunge') continue
     const distance = Math.hypot(actor.x-game.feet.x, actor.z-game.feet.z)
     if (actor.action === 'lunge') {
-      if (distance > 12) continue
+      if (distance > 12 || actor.style === 'shock') continue
       if (distance < attackDistance && actor.actionAt > lastTime && s.time-actor.actionAt < .2) {
         threat = actor
         attackDistance = distance
@@ -184,8 +232,39 @@ function contact(game) {
       nearest = actor
     }
   }
+  // A shock has its own rising sound. Stagger, death or another target
+  // interrupting the attack stops it without playing an impact.
+  const charging = giant?.action === 'lunge' && giant.style === 'shock'
+  if (windup && (!charging || giant.id !== boss || s.time >= giant.impact)) {
+    windup.stop(.018)
+    windup = null
+  }
+  if (warned && giant && giant.id !== boss) {
+    play('arrival',cueGain.arrival)
+    play('growl',.59,.61,giant)
+  }
+  boss = giant?.id
+  if (warned && charging) {
+    if (giant.actionAt > lastTime && s.time-giant.actionAt < .23) {
+      windup = play('windup',cueGain.windup,1,giant)
+      play('attack',.38,.68,giant)
+    }
+    if (giant.impact > lastTime && s.time >= giant.impact && s.time-giant.impact < .22) {
+      play('shock',cueGain.shock,1,giant)
+    }
+  }
+  if (rushVoice && (!activeRush || runner)) {
+    rushVoice.stop(.016)
+    rushVoice = null
+  }
+  if (runner) {
+    rushing = runner.id
+    rushVoice = play('rush',cueGain.rush,1,runner)
+    play('attack',.25,1.39,runner)
+  }
+  warned = true
   if (threat && s.time >= nextAttack) {
-    play('attack', .46, threat.mutant ? .72 : 1.09, threat)
+    play('attack', .46, threat.role === 'runner' ? 1.26 : threat.mutant ? .72 : 1.09, threat)
     nextAttack = s.time + .34
   }
   if (swipe && s.time >= nextSwipe) {
@@ -193,7 +272,8 @@ function contact(game) {
     nextSwipe = s.time + .12
   }
   if (nearest && s.time >= nextFoot) {
-    play('grit', nearest.mutant ? .32 : .24, nearest.mutant ? .66 : .85, nearest)
+    const heavy = nearest.role === 'boss'
+    play('grit',heavy ? .43 : nearest.mutant ? .32 : .24,heavy ? .55 : nearest.mutant ? .66 : .85,nearest)
     nextFoot = s.time + .82 / Math.max(nearest.speed,.8)
   }
 }
@@ -279,10 +359,16 @@ export function mix(game, dt) {
     reload.stop(.018)
     reload = null
   }
+  if (s.grabbed && swinging) {
+    swinging.stop(.018)
+    swinging = null
+  }
   localEvents(game)
   for (const [name, source] of pending) {
     if (name === 'reload') {
       if (s.reloading) reload = play(name, levels[name], 1.65/s.reloadDuration)
+    } else if (name === 'sword' || name === 'sledge') {
+      if (!s.grabbed) swinging = play(name,levels[name],1+.015*Math.sin(s.time*9.2))
     } else if (name !== 'hit' || !pending.has('kill')) {
       const rate = source ? .98 + .11*Math.sin(s.time*3.4) : 1
       play(name, levels[name], rate, source)

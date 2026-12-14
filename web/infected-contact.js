@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {limbBits} from '../shared/actors/infected-segments.js'
+import {isMelee,meleeContacts,weaponDamage} from '../shared/campaign.js'
 
-const {hypot,max,min}=Math
+const {hypot,max}=Math
 const {clamp}=T.MathUtils
 const V=T.Vector3
 
@@ -19,13 +20,13 @@ const parts = [
     ['Foot'+s,'Foot'+s,.092,'leg'+s]
   ])
 ]
-function contact(a,ray,melee) {
+function contact(a,ray,reach) {
   const avg=a.root.position.clone()
   avg.y+=a.scale*(a.crawling ? .32 : 1.17)
   const approach=avg.sub(ray.origin)
-  if(melee) {
+  if(reach) {
     const range=hypot(approach.x,approach.z)
-    if(range>1.93 || approach.normalize().dot(ray.direction)<.5) return null
+    if(range>reach || approach.normalize().dot(ray.direction)<.5) return null
     const point=a.root.position.clone()
     point.y+=a.crawling ? .34*a.scale : clamp(ray.origin.y+ray.direction.y*range-point.y,.48,1.49*a.scale)
     return {distance:range, point, headshot:false,bone:'Chest'}
@@ -63,8 +64,17 @@ function contact(a,ray,melee) {
 const spread=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[.8,.8],[.8,-.8],[-.8,.8],[-.8,-.8]]
 export function resolveContacts(ctx,actors,kind,apply) {
   const {camera}=ctx
-  const melee=kind==='knife',wide=kind==='scatter'
+  const wide=kind==='scatter'
   const ray=new T.Ray(camera.position,new V())
+  if(isMelee(kind)){
+    ray.direction.set(0,0,-1).applyQuaternion(camera.quaternion)
+    const swept=meleeContacts(actors,kind,(a,reach)=>{
+      const hit=contact(a,ray,reach)
+      return hit&&ctx.visible(camera.position,hit.point)?hit:null
+    })
+    for(const [a,hit] of swept)apply(a,hit,ray.direction.clone(),weaponDamage(kind))
+    return swept.length>0
+  }
   const hits=new Map()
   for(let i=0;i<(wide ? spread.length : 1);i++) {
     const [x,y]=spread[i]
@@ -72,7 +82,7 @@ export function resolveContacts(ctx,actors,kind,apply) {
     let target=null,best=null
     for(const a of actors) {
       if(a.hp<=0) continue
-      const hit=contact(a,ray,melee)
+      const hit=contact(a,ray)
       if(!hit || (best && hit.distance>=best.distance) || !ctx.visible(camera.position,hit.point)) continue
       best=hit
       target=a
@@ -85,11 +95,7 @@ export function resolveContacts(ctx,actors,kind,apply) {
     } else hits.set(target,{samples:1,best,direction:ray.direction.clone()})
   }
   for(const [a,{samples,best,direction}] of hits) {
-    const damage=melee ? 45 : wide ? min(142,19+samples*15+(best.headshot ? 24 : 0))
-      : kind==='carbine' ? best.headshot ? 67 : 28 : best.headshot ? 79 : 35
-    // A direct limb hit should visibly change how a healthy enemy moves.
-    // A spread of near-identical samples cannot dismember the same limb twice.
-    apply(a,best,direction,best.limb ? min(52,Math.ceil(damage*.84)) : damage)
+    apply(a,best,direction,weaponDamage(kind,samples,best.headshot,best.limb))
   }
   return hits.size>0
 }
