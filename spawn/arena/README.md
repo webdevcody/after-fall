@@ -2,6 +2,8 @@
 
 To refresh the native world after editing the browser scene, run `npm run dev` from the repository root and open `/spawn/arena/export.html` on the local Vite server. Download both files from that page. Replace `town.glb` and `layout.json` together here, then run `node --test spawn/arena/arena.test.mjs` and `npm run spawn -- plan`. Generation runs locally and never publishes a build.
 
+Use the checked-in media for repeatable builds. Browser exports can pack images in different orders and rasterize text slightly differently. For a deliberate rebake, compare the placements, geometry and rendered signs before replacing the files.
+
 The exporter calls `createTown` once per page load. It packs the generated signage, tree bark, debris, worn paint, lighting and spatially varying wet-road roughness into a self-contained GLB. Vegetation and architecture are batched by material. The web renderer also applies dynamic water reflections, local haze and an irradiance volume. The native build uses a separate sky shader, weather effects, lamp rendering and shadows. It transfers light fixtures to an emissive palette and stores soft shadow footprints as data because the native GLB importer can turn alpha-blended contact shadows into solid patches.
 
 At runtime the native camera traces a reflected ray into the visible depth buffer on wet pavement. A short refinement step aligns the visible sign, parked vehicle or moving figure with the puddle. The separate lamp shader covers reflections outside the frame and glow in the sky. The browser version uses a dedicated planar mirror camera, so the two renderers can differ at the screen edge.
