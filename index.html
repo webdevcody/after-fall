@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AFTERFALL · Hollow Creek</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body{margin:0;background:#080d0f;color:ivory;overflow:hidden;font:14px system-ui;touch-action:none}
+    body>canvas{display:block}
+    #loading{position:fixed;inset:0;z-index:15;text-align:center;display:grid;place-content:center;background:#0a1113;letter-spacing:.16em;text-transform:uppercase}
+    #loading button{pointer-events:auto;margin-top:1em;background:#e5a841;padding:.6em 1.4em;text-transform:uppercase;letter-spacing:.08em;color:#080d0f;border:none;cursor:pointer}
+    #loading:has(button)::after{display:none}
+  </style>
+</head>
+<body>
+  <div role="status" id="loading">Entering Hollow Creek…</div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+import * as T from 'three'
+import {infectedBody,loadInfected,infectionGrain} from './infected.js'
+import {createBodyPhysics} from './body-physics.js'
+import {maxEnemies as livingLimit} from './director.js'
+
+// Live slots and fallen bodies share room. Even if the wave director switches
+// species completely, the retained rigs and shadow buffers have a hard bound.
+export {livingLimit}
+const bodies=livingLimit+8
+export const slotLimit=bodies*2
+const {hypot,cos,sin,atan2}=Math
+
+export function infectedPool(ctx,group,fx) {
+  const {level,scene,camera}=ctx
+  const slots=[], models=new Map(), wardrobe=new Map()
+  const probe=new T.Vector3(), grain=infectionGrain()
+  const sun=scene.children.find(o=>o.isDirectionalLight)
+  let shadows=false,disposed=false,serial=0,loaded=false
+  function allocate(kind) {
+    const mutant=kind==='mutant', root=new T.Group(),id=slots.length
+    const scale=(mutant ? 1.116 : 1)+sin(7.18*id+2)*.04
+    root.scale.set(scale*(1+cos(18*id)*.044),scale,scale)
+    root.visible=false
+    group.add(root)
+    const a={
+      kind,id,mutant,root,scale,position:root.position,style:(id+1)%5,
+      hp:0,radius:mutant ? .298 : .252,
+      waypoint:new T.Vector3(),push:new T.Vector3(),sequence:0,generation:0
+    }
+    a.body=infectedBody(a,models.get(kind),grain,level.height,wardrobe)
+    level.lightActor?.(root)
+    a.physics=createBodyPhysics(a,a.body.bones,level)
+    if(shadows) a.body.castShadow()
+    slots.push(a)
+    return a
+  }
+  const ready=Promise.all(['zombie','mutant'].map(async kind=>{
+    const model=await loadInfected(kind)
+    if(disposed) {
+      if(model) disposeGroup(model.scene)
+      return
+    }
+    models.set(kind,model)
+  })).then(()=>{
+    if(disposed) return
+    // Prepare one of each clothing variation while the level is loading.
+    for(let i=0;i<5;i++) allocate('zombie')
+    allocate('mutant')
+    loaded=true
+  })
+  function retire(a) {
+    a.root.visible=false
+    a.hp=0
+    fx.shade(a.id,0,0,0,0,0)
+  }
+  function spawn(x,z,kind,replace) {
+    if(!loaded || disposed || !models.has(kind) || !Number.isFinite(x+z)) return null
+    const player=camera.position,mutant=kind==='mutant'
+    if(hypot(player.x-x,player.z-z)<3.2) return null
+    probe.set(x,level.height(x,z),z)
+    ctx.move(probe,0,0,mutant ? .298 : .252)
+    if(!Number.isFinite(probe.y) || hypot(probe.x-x,probe.z-z)>.002) return null
+    let oldest=null,active=0,free=null
+    for(const a of slots) {
+      if(!a.root.visible) {
+        if(!free && a.kind===kind)free=a
+        continue
+      }
+      active++
+      if(a.hp>0 && hypot(a.position.x-x,a.position.z-z)<.86) return null
+      if(a.hp<=0 && (!oldest || a.elapsed>oldest.elapsed)) oldest=a
+    }
+    // Validate the destination first. A failed replacement never removes
+    // an existing enemy from the wave or changes any scoring counters.
+    if(replace) {
+      retire(replace)
+      active--
+      if(replace.kind===kind) free=replace
+    }
+    if(active>=bodies) {
+      if(!oldest) return null
+      retire(oldest)
+      if(oldest.kind===kind) free=oldest
+    }
+    const a=free??allocate(kind)
+    const seed=sin(++serial*8.829)
+    a.generation++
+    a.sequence++
+    a.position.copy(probe)
+    a.root.rotation.set(0,atan2(player.x-x,player.z-z)+seed*.46,0,'YXZ')
+    a.root.visible=true
+    a.hp=mutant ? 132 : 64
+    a.alive=0
+    a.strideScale=1
+    a.distance=10
+    a.eyeHeight=1.57
+    a.baseSpeed=(mutant ? 1.58 : 1.26)+seed*.144
+    a.asymmetry=.065+cos(serial*3.69)*.095
+    a.gait=.136+.047*seed+.5*(serial%2)
+    a.call=.83+.18*(serial%11)
+    a.action='idle'
+    a.duration=1
+    a.elapsed=a.cooldown=a.brace=a.stopped=a.velocity=a.turnRate=a.turnLead=0
+    a.swipe=a.struck=a.settled=a.noticed=false
+    a.push.set(0,0,0)
+    a.body.reset()
+    a.physics?.reset()
+    a.body.pose(1/60)
+    return a
+  }
+  function updateShadows() {
+    // The first directional shadow is baked. Only the dynamic flashlight
+    // should receive the moving silhouettes of the infected.
+    if(shadows || !sun?.shadow.map) return
+    for(const a of slots) a.body.castShadow()
+    shadows=true
+  }
+  function dispose() {
+    disposed=true
+    for(const a of slots) a.physics?.dispose?.()
+    for(const model of models.values()) if(model) group.add(model.scene)
+    models.clear()
+    wardrobe.clear()
+    slots.length=0
+    grain.dispose()
+    disposeGroup(group)
+  }
+  return {slots,ready,retire,spawn,updateShadows,dispose}
+}
+
+function disposeGroup(group) {
+  const resources=new Set()
+  group.traverse(node=>{
+    if(node.geometry) resources.add(node.geometry)
+    if(node.skeleton) resources.add(node.skeleton)
+    if(node.isInstancedMesh) resources.add(node)
+    if(!node.material) return
+    resources.add(node.material)
+    for(const value of Object.values(node.material)) if(value?.isTexture) resources.add(value)
+  })
+  for(const resource of resources) resource.dispose()
+  group.removeFromParent()
+}
