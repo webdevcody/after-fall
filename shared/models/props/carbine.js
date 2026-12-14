@@ -1,7 +1,7 @@
 // Original After Fall hand-held artwork. All surfaces are drawn in the
 // camera rig's existing coordinates. The exchange prop is a separate actor.
 import {BufferGeometry, Float32BufferAttribute, LatheGeometry, Vector2} from 'three'
-import {skin, sculpt, surface} from './art.js'
+import {skin, sculpt, surface, palmEdge} from './art.js'
 import {mesh} from './carbine.mesh.js'
 
 const soot=0x222729, charcoal=0x393f40, pewter=0x636967
@@ -9,7 +9,7 @@ const graphite=0x52595a, slate=0x464c4b, ash=0x797a74
 const {PI,sin,cos,abs}=Math
 
 // The small foreshortened silhouette on the kit case has only two paint
-// groups. Pleats, secondary insets and the extended camera tail are omitted.
+// groups. Keep its full outline with only the larger insets.
 function caseArt(p) {
   const band=(color,rows,m='frame')=>surface(p,false,m,color,'casting',rows)
   band(slate,[[-54.39,6.9,1.1,1.1],[-51,6.9,1.19,1.19],[-50.92,6.9,.84,.84],[-40,6.9,.98,.98]])
@@ -35,42 +35,6 @@ function caseArt(p) {
   }
 }
 
-// A shallow graphite moulding, one rolled edge and a flat diagonal end.
-// Keep the paired profile points on the camera center plane, including
-// the close corners beyond the visible edge of the raised pose.
-function shoulder(p){
-  surface(p,true,'frame',graphite,'fluted',[
-    [10.62,6.29,1.51,1.46],[10.83,6.17,1.83,1.83],[11.19,6.08,1.96,1.99],
-    [12.83,5.95,1.943,2.06],[15.97,5.71,1.97,2.18],[18.19,5.32,2.03,2.49],
-    [20.22,4.97,2.055,2.77],[21.26,4.61,2.109,3.1],[22.56,3.90,2.134,3.69],
-    [23.21,3.34,2.159,3.946],[23.31,3.34,1.995,3.808]])
-  surface(p,true,'steel',charcoal,'fluted',[
-    [11.28,6.07,1.95,1.96],[11.42,6.05,2.01,2.098],[11.94,6.01,2.012,2.096],
-    [12.02,6.01,1.93,1.99]])
-  surface(p,true,'rubber',0x343938,'graphite',[
-    [12.41,7.22,.94,.62],[12.78,7.19,1.382,.88],[15.29,7.12,1.483,.91],
-    [18.61,7,1.51,.93],[20.01,6.92,1.472,.88],[21.24,6.85,1.213,.79]])
-  surface(p,true,'frame',0x42484a,'fold',[
-    [18.26,4.12,1.79,.85],[19.15,3.82,1.944,1.22],[20.17,3.48,2.029,1.83],
-    [21.49,3.12,2.15,2.83],[22.67,2.76,2.173,3.51],[23.39,2.47,2.073,3.59]])
-  surface(p,true,'rubber',charcoal,[[1,0],[.996,.53],[.955,.85],[.904,.961],[.77,1],[0,1]],[
-    [22.59,3.79,1.97,3.68],[22.88,3.39,2.16,4.11],[23.36,3.06,2.207,4.154],
-    [23.71,2.95,2.201,4.041],[24.43,1.874,2.19,3.37],[25.57,.29,2.176,2.14],
-    [26.72,-1.43,2.126,.99],[26.95,-1.62,1.985,.64],[27.015,-1.74,1.86,.34]])
-  // Broad shallow inset on the camera-facing bevel. The two thin lips
-  // break up the highlight without obscuring the textile grain.
-  const pad=[[23.17,6.76,1.26,.482],[23.64,6.256,1.554,1.02],
-    [24.26,4.904,1.625,.971],[25.39,2.106,1.62,.966],
-    [26.53,-.732,1.574,.94],[26.81,-1.412,1.496,.716],[26.89,-1.72,1.29,.42]]
-  surface(p,true,'frame',0x444848,'fold',pad)
-  for(const side of [-1,1]){
-    surface(p,true,'steel',slate,'pewter',[
-      [23.64,6.13,.122,.58,side*1.831],[23.92,5.55,.156,1.087,side*1.854],
-      [25.61,1.36,.144,1.058,side*1.847],[26.53,-.846,.122,.895,side*1.819],
-      [26.77,-1.484,.081,.47,side*1.81]])
-  }
-}
-
 function shell(p) {
   const cast=(paint,kind,rows,mat='frame')=>surface(p,true,mat,paint,kind,rows)
   cast(graphite,'casting',[[-20.27,6.89,1.94,1.8],[-19.97,6.89,2.19,2.09],
@@ -86,15 +50,6 @@ function shell(p) {
   surface(p,true,'rubber',charcoal,'fluted',[[-6.54,-1.25,1.62,2.53],
     [-6.24,-1.19,1.87,2.78],[-5.73,-1.11,1.86,2.81],[-2.39,-.36,1.71,2.57],
     [1.17,.13,1.69,2.64],[2.42,.09,1.88,2.81],[3.82,.34,1.95,3.39]],[-PI/2,0,0])
-  cast(slate,'pewter',[[4.72,6.84,2.28,2.07],[4.88,6.83,2.43,2.21],[5.47,6.78,2.46,2.23],
-    [5.72,6.73,2.31,2.18],[6.05,6.71,2.29,2.19],[6.21,6.68,2.09,2.01]])
-  cast(pewter,'hardwood',[[5.78,6.7,2.12,1.96],[6.13,6.68,2.18,2.14],
-    [6.42,6.61,2.14,2.12],[6.91,6.59,1.84,1.87],[8.62,6.34,1.77,1.9],
-    [10.96,6.13,1.79,1.86],[13.42,5.72,1.85,1.89]],'steel')
-  cast(soot,'hardwood',[[6.34,6.63,2.13,2.16],[6.58,6.61,2.19,2.17],[6.88,6.59,2.13,2.17],
-    [7.03,6.57,1.93,1.92]])
-  cast(0x888477,'hardwood',[[7.07,6.54,1.83,1.89],[7.16,6.54,1.94,1.96],[7.31,6.52,1.96,1.97],
-    [7.38,6.51,1.84,1.88]],'steel')
   sculpt(p,true,'frame',0x2a3031,mesh.shadow)
   sculpt(p,true,'frame',slate,mesh.basalt)
   sculpt(p,true,'steel',pewter,mesh.pewter)
@@ -107,7 +62,7 @@ function shell(p) {
       p.disc('frame',charcoal,[side*3.009,y,z],r*.47,.022,[0,0,PI/2],10)
     }
   }
-  shoulder(p)
+  palmEdge(p,'graphite',charcoal,pewter)
 }
 
 // Narrower highlights on the far silhouette, wider at the camera so the

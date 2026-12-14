@@ -1,10 +1,10 @@
-import {surface, sculpt} from './art.js'
+import {surface, sculpt, palmEdge} from './art.js'
 import {mesh} from './ak.mesh.js'
 
-// Carved walnut, blue-grey cast paint and a frayed field dressing. The
-// forehead, underside and narrow leather end follow independent sweeps.
-const blue=0x515e66, slate=0x40494e, dark=0x272d30, lining=0x1e2224
-const pewter=0x8b938f, ash=0x92633e, oil=0x6b4932, cloth=0x575548
+// Carved walnut and blue-grey cast paint. The close camera and case
+// share the front contours and use separate rear profiles.
+const blue=0x515e66, slate=0x40494e, dark=0x272d30
+const pewter=0x8b938f, ash=0x92633e, oil=0x6b4932
 const profile=[[1,0],[.993,.171],[.959,.223],[.856,.259],[.819,.344],
   [.813,.528],[.793,.633],[.679,.792],[.506,.913],[.282,.982],[0,1]]
 
@@ -84,54 +84,6 @@ function walnut(p,form,tint){
   }
 }
 
-function fabric(p){
-  walnut(p,mesh.front,ash)
-  walnut(p,mesh.crest,0x83502f)
-  walnut(p,mesh.shell,0x885538)
-  sculpt(p,true,'rubber',0x473e37,mesh.near)
-  sculpt(p,true,'fabric',cloth,mesh.bands)
-  sculpt(p,true,'fabric',0x74664a,mesh.light)
-
-  const seam=[[-.865,8.011,13.213],[-.517,8.131,14.521],[.003,8.157,15.582],
-    [.428,8.118,16.816],[.892,7.948,18.414]]
-  p.line('fabric',0x453d31,seam,.112)
-  for(let i=0;i<13;i++){
-    const t=i/12,x=-.765+1.561*t
-    const y=8.071+.153*Math.sin(Math.PI*t)
-    p.box('fabric',i%4?0xaa9060:0x86724e,[x,y,13.688+4.248*t],
-      [.245,.092,.11],.037,[.031,.64,-.23*x])
-  }
-
-  const edge=[[20.281,2.973,2.576,4.826],[20.538,2.97,2.712,5.042],
-    [20.825,2.948,2.756,5.117],[21.071,2.907,2.749,5.131],[21.153,2.903,2.631,5.001]]
-  surface(p,true,'rubber',0x2a2b28,'hardwood',edge)
-  // Sampled against the actual padded surface, including the sloping
-  // shoulder, so the raised thread stays seated in the leather in a turn.
-  const seamLine=[[.682,7.903,21.143],[.731,7.823,21.352],[.786,7.645,21.59],
-    [.943,7.209,22.115],[1.079,6.809,22.56],[1.204,5.925,23.27],
-    [1.179,4.343,24.43],[1.124,3.339,25.189],[1.041,2.322,25.972],
-    [.907,1.363,26.72],[.743,.112,28.01],[.676,-1.041,29.301]]
-  for(const s of [-1,1]){
-    p.line('rubber',0x252322,seamLine.map(([x,y,z])=>[s*x,y,z]),.096)
-    p.line('rubber',0x644d39,seamLine.map(([x,y,z])=>[s*(x+.058),y+.021,z]),.061)
-    // Slight variations in pitch and color break the thread into worn
-    // sections. Extend it beyond the bottom of the camera's field.
-    for(let i=0;i<21;i++){
-      if((i===4&&s<0)||(i===11&&s>0))continue
-      const z=21.438+i*.305+.013*Math.cos(2*i+s)
-      const k=seamLine.findIndex(a=>a[2]>z)
-      const [x0,y0,z0]=seamLine[k-1],[x1,y1,z1]=seamLine[k]
-      const q=(z-z0)/(z1-z0)
-      const x=s*(x0+(x1-x0)*q)
-      const y=y0+(y1-y0)*q+.123
-      const angle=Math.atan2(y0-y1,z1-z0)
-      const dy=.124*Math.sin(angle),dz=.124*Math.cos(angle)
-      p.line('fabric',i%4?0x998265:0x806b4d,[[x-.019*s,y+dy,z-dz],
-        [x+.019*s,y-dy,z+dz]],.031)
-    }
-  }
-}
-
 function accents(p){
   for(const s of [-1,1]){
     // A staggered brushed recess around the shallow hammered side panel.
@@ -181,7 +133,9 @@ export function draw(part,detail){
   surface(part,true,'rubber',dark,'hardwood',[[6.019,1.097,1.851,2.771],
     [6.396,1.159,1.962,2.88],[7.008,1.352,1.903,2.889],
     [7.272,1.431,1.72,2.651]],[Math.PI/2,0,0])
-  fabric(part)
+  walnut(part,mesh.front,ash)
+  walnut(part,mesh.crest,0x83502f)
+  palmEdge(part,'hardwood',slate,0x6e7068)
   accents(part)
   // Layered dark seams bridge the wood, paint and leather contours.
   for(const [z,y,w,h] of [[-36.171,6.17,2.211,3.213],[-21.651,5.307,2.58,2.587],

@@ -75,10 +75,12 @@ for(const id of ['ak','carbine','scatter'])test('baked '+id+' stays vertical at 
   const base=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))[id]
   const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
   const undo=new Quaternion(...base.orientation).invert()
-  const contour=id==='carbine'?[.1283,.1597,.1819]:[.1242,.1449,.1829]
-  const sections=[...contour,.2126,.2256,.2443,.2672].map(z=>({z,points:[]}))
+  const sections=[.0479,.0516,.05385,.05525,.0569,.05812,.05911,.06019].map(z=>({z,points:[]}))
   for(const point of verticesOf(id)){
     const local=point.clone().add(origin).applyQuaternion(undo)
+    // The attached glove reaches a little farther back than the metal.
+    assert.ok(local.z<.101,'extended case silhouette in camera model')
+    if(local.y>-.016)assert.ok(local.z<.061)
     for(const section of sections)if(Math.abs(section.z-local.z)<1e-6)section.points.push(point)
   }
   state.weapon=id
@@ -105,20 +107,20 @@ test('baked long silhouettes stay off the jacket and clear the near plane during
   const {actors,state,eye,step,clear}=await fixture()
   const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))
   const sleeve=verticesOf('right')
-  const normal=new Vector3(1,-1.2,-.89).normalize(),v=new Vector3()
+  const v=new Vector3()
   for(const id of ['ak','carbine','scatter']){
     state.weapon=id
     const base=poses[id]
     const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
     const undo=new Quaternion(...base.orientation).invert()
     const local=p=>p.add(origin).applyQuaternion(undo)
-    // Match the diagonal separating plane in the Three.js camera test.
-    // Baked geometry includes the fitted hand, so use only the rear contour.
-    let limit=-Infinity
+    // Match the height test in the Three.js camera, relative to the pivot.
+    // Baked geometry includes the fitted hand, so isolate the upper curve.
+    let limit=Infinity
     const rear=verticesOf(id).filter(point=>{
       local(v.copy(point))
-      if(v.z<.1)return false
-      limit=Math.max(limit,v.dot(normal))
+      if(v.z<.0479||v.y<-.016)return false
+      limit=Math.min(limit,v.y)
       return true
     })
     assert.ok(rear.length>0)
@@ -143,7 +145,7 @@ test('baked long silhouettes stay off the jacket and clear the near plane during
         const relative=matrix.invert().multiply(modelMatrix(arm))
         for(const point of sleeve){
           local(v.copy(point).applyMatrix4(relative))
-          clearance=Math.min(clearance,normal.dot(v)-limit)
+          clearance=Math.min(clearance,limit-v.y)
         }
       }
     }

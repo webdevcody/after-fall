@@ -300,3 +300,31 @@ test('three consecutive native sword contacts match the simulation on both misse
     assert.ok(Math.abs(s.swingSway)+s.swingDrive+s.swingImpact<1e-6)
   }
 })
+
+test('native kick compresses both hands toward the eye and recovers without lateral drift',()=>{
+  for(const id of ['pistol','deagle','ak','carbine','scatter']){
+    for(const aiming of [false,true]){
+      const s=sample(id)
+      s.aiming=aiming
+      const at=age=>{
+        s.time=s.shotAt+age
+        const f=pose(poses,s,1/60)
+        return [palm(f,0,0,0),attachment(f.right)(new Vector3()),attachment(f.left)(new Vector3())]
+      }
+      s.shotAt=s.time
+      for(let i=0;i<90;i++)pose(poses,s,1/60)
+      const start=at(0),peak=at(.03),rest=at(equipment[id].cadence)
+      const push=peak[0].clone().sub(start[0])
+      assert.ok(push.z>.035&&push.z<.085,id+' depth '+push.z)
+      assert.ok(Math.abs(push.x)<1e-7&&Math.abs(push.y)<.1*push.z)
+      for(let i=0;i<3;i++){
+        assert.ok(peak[i].z-start[i].z>.72*push.z,id+' hand left behind')
+        assert.ok(start[i].distanceTo(rest[i])<1e-7,id+' incomplete return')
+      }
+      s.reducedMotion=true
+      s.shotAt=s.time
+      const reduced=at(.03)
+      assert.ok(reduced[0].z-start[0].z<.31*push.z)
+    }
+  }
+})

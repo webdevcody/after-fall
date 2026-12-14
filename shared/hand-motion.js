@@ -56,7 +56,7 @@ export function handMotion({camera,state,survivors}){
         alert=1
         break
       case 'step':
-        step.kick(data.running?-7.8:data.crouching?-2.7:-5.4)
+        step.kick(data.running?-12.3:data.crouching?-3.4:-7.8)
         break
       case 'jump': step.kick(-39);break
       case 'land': step.kick(-28);break
@@ -109,13 +109,13 @@ export function handMotion({camera,state,survivors}){
     const rise=-cos(breath)+.12*sin(2*breath-.46)
     const heave=rise*(.16+.29*exertion)
     const phase=state.stridePhase||0,pace=state.strideWeight||0
-    const lateral=.34*pace*sin(phase-.85)
+    const lateral=.59*pace*sin(phase-.85)
     const carry=pace*cos(2*phase-1.58)
     out.low=clamp(1-ready,0,1)
     out.roll=calm*(.012*horizontal-.4*(state.roll||0)+.013*lateral+.004*rise)
     out.x=calm*(horizontal+.081*sin(breath-.65)+lateral)
-    out.y=calm*(vertical+impact+heave+.51*carry)+(state.shoulderRise||0)
-    out.z=calm*(.32*impact-.31*heave+.33*Math.abs(horizontal)+.26*carry)
+    out.y=calm*(vertical+impact+heave+.86*carry)+(state.shoulderRise||0)
+    out.z=calm*(.32*impact-.31*heave+.33*Math.abs(horizontal)+.4*carry)
     out.alert=alert
     out.activity=calm
     return out

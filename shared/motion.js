@@ -17,8 +17,8 @@ function follow(track,target,rate,dt){
 
 // The lens settles before the next action can be accepted. This offset
 // never feeds the input angle or carries over to the next animation.
-const response={pistol:[.012,.158],deagle:[.019,.183],carbine:[.008,.098],
-  ak:[.011,.134],scatter:[.021,.208]}
+const response={pistol:[.0026,.158],deagle:[.0038,.183],carbine:[.0018,.098],
+  ak:[.0024,.134],scatter:[.0042,.208]}
 
 // Keep player heading and collision independent of lens movement. Pitch impulses
 // are removed by controls before applying the next frame's look delta.
@@ -46,7 +46,7 @@ export function carriage(){
     s.strideWeight=pace
     const lean=clamp(turn,-3.6,3.6)*.0078-strafe*.013*pace
     bank=damp(bank,lean,10,dt)
-    roll=damp(roll,bank+.0063*Math.sin(phase-.34)*pace+kick*1.8,18,dt)
+    roll=damp(roll,bank+.0162*Math.sin(phase-.34)*pace+kick*1.8,18,dt)
     const breath=Math.sin(s.breathPhase??0)*(.0015+.0027*(s.exertion??0))
     const landing=phase*2
     const bob=pace*(.84*Math.cos(landing-.42)-.16*Math.cos(2*landing-.84))
@@ -86,8 +86,8 @@ export function carriage(){
     s.shoulderRise=rise*(rise>0?5.4:1.56)
     s.roll=(roll+shoulder)*amount-rise*(rise>0?.037:.021)
     return {
-      pitch:lift+amount*(breath+kick+.0029*nod+.32*bump),
-      height:amount*(.016*bob+breath*1.3+bump)
+      pitch:lift+amount*(breath+kick+.0074*nod+.32*bump),
+      height:amount*(.029*bob+breath*1.3+bump)
     }
   }
   return {event,update}

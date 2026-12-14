@@ -219,7 +219,7 @@ export function hands(game,eye,dt){
   }else tuck=0
   lower=tuck*(frame.tuckDepth||0)
   const depth=compact?compact+(.255-compact)*tuck:
-    frame.cradle?.50-.31*tuck:id==='sword'?.39-.14*fold:
+    frame.cradle?.50-(.31-.014*s.pose.aim)*tuck:id==='sword'?.39-.14*fold:
     id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim

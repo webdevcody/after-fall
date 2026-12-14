@@ -1,5 +1,5 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
-import {bracePose,supportingPose,cradleWrist,cupped,sleeveDirection,shotPose} from '../../shared/hold-motion.js'
+import {bracePose,supportingPose,cradleWrist,cupped,sleeveDirection,cameraHold,shotPose} from '../../shared/hold-motion.js'
 import {exchange,insertBits} from '../../shared/reload-motion.js'
 import {meleePose,swordTime} from '../../shared/knife-motion.js'
 
@@ -212,17 +212,15 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   }
   const slope=short?.16/17.86:0
   const height=short?(.0209+.0356*slope)/Math.hypot(1,slope):wide?.0349:wood?.0379:.0515
-  const hip=(short?.0938:.1434)-inertia.alert*.027
-  const target=[(hip+.0863*low+.0162*run)*sway+dx,
-    mix(short?-.0948:-.1157,-height,aim)+dy-.0427*run*sway-low*(short?.2918:.2987),
-    mix(short?-.5013:-.474,short?-.426:-.458,aim)+(.028*run+inertia.z*.01)*sway+.052*low]
+  const u=s.reloading?unit((t-(s.reloadAt??-100))/(s.reloadDuration||1.65)):0
+  const swapPose=exchange(id,u,last.exchange??={})
+  const a=swapPose.body
+  const hold=cameraHold(id,aim,low,run,inertia.alert,a.y,last.hold??={})
+  const target=[hold.x*.01+dx,hold.y*.01-height*aim+dy,(hold.z+inertia.z*sway)*.01]
   const restRoll=short?-.074:0
   const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
     mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
   const recoil=shotPose(id,shot,aim,s.reducedMotion,last.recoil??={})
-  const u=s.reloading?unit((t-(s.reloadAt??-100))/(s.reloadDuration||1.65)):0
-  const swapPose=exchange(id,u,last.exchange??={})
-  const a=swapPose.body
   target[0]+=a.x*.01
   target[1]+=(a.y+recoil.y)*.01-.73*drop
   target[2]+=(a.z+recoil.z)*.01
@@ -233,7 +231,7 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   // even when lowered at a wall. The return remains below the near plane.
   // Keep the compact model's support sleeve inside the native camera
   // frustum as it crosses the lower left edge during an exchange.
-  if(short)result.compactDepth=.53+.19*(ease(u,.04,.16)-ease(u,.87,.97))
+  if(short)result.compactDepth=.53+.20*(ease(u,.04,.16)-ease(u,.87,.97))
   result.tuckDepth=short?.22:wide?.22-.012*(ease(u,.19,.38)-ease(u,.48,.65)):.237
   supportHand(result,poses,target,rotation,id,swapPose.hand)
   insert(result,poses,target,rotation,id,swapPose.old,alternate)
