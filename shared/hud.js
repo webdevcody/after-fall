@@ -1,4 +1,3 @@
-import {equipment} from './campaign.js'
 import {shock} from './threats.js'
 
 const shove = {status:'',verb:'Press',instruction:'once to shove'}
@@ -22,7 +21,7 @@ export function nextSlot(s) {
 // The web game announces attacks as events. Spawn sends authoritative
 // snapshots, which can arrive twice or start midway through a wave.
 export function createReadout() {
-  let slots=[], held=0, selected=0, slotsUntil=0, warning=null
+  let warning=null
   let lastTime=-1, lastRunner=-100, bossId=null
   let pinned=false, releaseFirst=false
 
@@ -73,7 +72,6 @@ export function createReadout() {
       warning=null
       lastRunner=-100
       bossId=null
-      slotsUntil=0
       pinned=false
     }
     if (s.mode!=='playing') { lastTime=-1; return }
@@ -88,19 +86,7 @@ export function createReadout() {
     pinned=pin
     const escapeCue=!s.grabbed?null:!pin?shove:releaseFirst?release:escape
 
-    // The selected slot can be empty while a different item remains in hand.
-    const current=s.slots.indexOf(s.weapon)+1
-    if (!slots.length || selected!==s.selectedSlot || current!==held ||
-      slots.some((item,i)=>item.id!==s.slots[i])) {
-      selected=s.selectedSlot
-      held=current
-      slots=s.slots.map((id,i)=>({
-        id,number:i+1,label:id?equipment[id].label:selected===i+1?'Reserved':'Empty',
-        selected:selected===i+1,held:held===i+1
-      }))
-      if (!fresh) slotsUntil=s.time+1.85
-    }
-    return {slots,held,melee:held===3,warning,escapeCue,slotTime:s.grabbed?0:Math.max(0,slotsUntil-s.time)}
+    return {warning,escapeCue}
   }
   return {event,update}
 }

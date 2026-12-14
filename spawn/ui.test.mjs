@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {after,test} from 'node:test'
-import {playerState,pickupPrompt} from '../shared/campaign.js'
+import {equipment,playerState,pickupPrompt} from '../shared/campaign.js'
 import {hud} from './ui.js'
 
 const created=[]
@@ -28,6 +28,12 @@ function draw(changes={},control=buttons,enemies=[]){
 }
 const visible=()=>created.filter(box=>!box.style.includes('display:none'))
 const noHealth=()=>assert.ok(!visible().some(b=>/\bHP\b|\bHEALTH\b|^\+\s*\d+\s*HP/.test(b.text)))
+function noGear(){
+  for(const box of visible()){
+    assert.doesNotMatch(box.text,/\b(?:AMMO|RELOAD(?:ING)?|RESERVED|EMPTY|REPLACE|MELEE|RANGED|SLOT)\b|^\d+\s*\/\s*\d+$/i)
+    for(const item of Object.values(equipment))assert.ok(!box.text.includes(item.label.toUpperCase()),box.text)
+  }
+}
 function find(text){
   const box=visible().find(b=>b.text.includes(text))
   assert.ok(box,'Missing box '+text)
@@ -43,6 +49,7 @@ test('native display reuses screen boxes and sends start, pause and retry action
   find('HOLD H  STATUS')
   find('1 / 2  RANGED')
   find('3  MELEE')
+  find('Q  PREVIOUS')
   const menuCount=created.length
   const start=find('START RUN')
   assert.ok(start.text.includes('ENTER'))
@@ -58,30 +65,28 @@ test('native display reuses screen boxes and sends start, pause and retry action
   assert.equal(draw({mode:'dead'}).start,true)
 })
 
-test('quiet exploration, temporary status and weapon feedback follow the run',()=>{
+test('quiet exploration and temporary status never expose equipment',()=>{
   draw()
   assert.equal(visible().length,0)
   draw({}, {...buttons,status:{held:true}})
   find('WAVE 02')
   find('0:38')
   find('SCORE  1375')
-  find('12 / 48')
+  noGear()
   noHealth()
-  find('2   GLOCK')
   draw({weapon:'knife',selectedSlot:3,weaponAt:51.7})
-  find('3   KNIFE')
-  assert.equal(visible().filter(b=>b.text.includes('KNIFE')).length,1)
+  assert.equal(visible().length,0)
   draw({reloading:true})
-  find('RELOADING')
+  assert.equal(visible().length,0)
   draw({ammo:3,shotAt:51.9,hurtAt:51.8,health:38})
-  find('3 / 48')
+  noGear()
   noHealth()
   assert.ok(!visible().some(b=>b.style.includes('box-shadow:inset')))
   draw({time:59,health:38})
   assert.equal(visible().length,0)
 })
 
-test('wave, score and low-ammo notices fade, even in the final two seconds',()=>{
+test('wave and score notices fade, even in the final two seconds',()=>{
   draw({mode:'menu'})
   draw({time:.4,waveTime:.4})
   const intro=find('WAVE 02')
@@ -94,11 +99,11 @@ test('wave, score and low-ammo notices fade, even in the final two seconds',()=>
   assert.equal(visible().length,0)
   const recent={score:1475,shotAt:42,ammo:3}
   draw({...recent,time:42,waveTime:42})
-  const reward=find('+100'), ammo=find('3 / 48')
+  const reward=find('+100')
   draw({...recent,time:42.89,waveTime:42.89})
   assert.match(reward.style,/opacity:0.50/)
   draw({...recent,time:43.24,waveTime:43.24})
-  assert.match(ammo.style,/opacity:0.50/)
+  assert.equal(visible().length,0)
   draw({...recent,time:43.5,waveTime:43.5})
   assert.equal(visible().length,0)
 })
@@ -108,6 +113,7 @@ test('pause switches classic mode, separating the countdown from the wave number
   find('IMMERSIVE').press.pressed=true
   draw({mode:'paused'})
   draw({waveTime:43})
+  noGear()
   const wave=find('WAVE 02'), time=find('0:02')
   assert.notEqual(wave,time)
   assert.notEqual(wave.style.match(/left:(\d+)px/)[1],time.style.match(/left:(\d+)px/)[1])
@@ -123,9 +129,10 @@ test('rebound pickup key and one-press shove take priority over other prompts',(
   find('MEDICAL KIT USED')
   noHealth()
   draw({pickupAt:51.8,pickupType:'ammo'})
-  find('AMMO COLLECTED')
+  assert.equal(visible().length,0)
   draw({prompt:'E · Shotgun ammo'})
-  find('X  /  SHOTGUN AMMO')
+  find('X  /  INTERACT')
+  noGear()
   draw({grabbed:true,prompt:'E · M4A1'})
   assert.ok(!visible().some(b=>b.text.includes('M4A1')))
   find('PRESS  MOUSE 4  ONCE TO SHOVE').press.pressed=true
@@ -133,24 +140,42 @@ test('rebound pickup key and one-press shove take priority over other prompts',(
   assert.equal(draw({grabbed:true}).jump,undefined)
 })
 
-test('slot hints distinguish the equipped item from an empty reservation and explain replacements',()=>{
-  draw({mode:'menu'})
-  draw()
-  draw({selectedSlot:1,lastGunSlot:1})
-  assert.match(find('1   RESERVED').style,/dashed/)
-  assert.match(find('2   GLOCK').style,/solid/)
+test('switches, low stock, reloads and drops stay hidden on every gameplay overlay',()=>{
+  const flags={...buttons,status:{held:true}}
   const active={slots:['ak','deagle','sledge'],selectedSlot:2,weapon:'deagle'}
-  draw({...active,time:53,prompt:pickupPrompt(active,'scatter')})
-  find('X  /  SHOTGUN → 2 · REPLACE DESERT EAGLE')
-  find('1   AK-47')
-  find('2   DESERT EAGLE')
-  find('3   SLEDGEHAMMER')
-  draw({...active,time:55})
-  assert.equal(visible().length,0)
-  draw({...active,time:55,weapon:'sledge',selectedSlot:3,ammo:0,reserve:0,weaponAt:55})
-  assert.ok(visible().every(b=>!b.text.includes('0 / 0') && !b.text.includes('RELOAD')))
-  draw({...active,time:56,ammo:0,reserve:0})
-  find('3  /  MELEE')
+  for(const classic of [false,true]){
+    if(classic){
+      draw({mode:'paused'})
+      draw({mode:'paused'},{...buttons,status:{pressed:true}})
+    }
+    for(const touch of [false,true]){
+      pointer.touch=touch
+      for(const control of [buttons,flags]){
+        for(const changes of [
+          {selectedSlot:1,lastGunSlot:1},
+          {...active,weaponAt:52},
+          {...active,reloading:true,ammo:3,reserve:17},
+          {...active,weapon:'sledge',selectedSlot:3,ammo:0,reserve:0,weaponAt:52},
+          {shotAt:51.89,ammo:0,reserve:0},
+          {shotAt:51.89,ammo:0,reserve:5},
+          {pickupAt:51.8,pickupType:'ammo',message:'Ammo collected'},
+          {message:'Reloading'},
+          {pickupAt:51.89,pickupType:'scatter',message:'Shotgun'},
+          {prompt:'E · Replace Glock → 2',promptType:'deagle'},
+          {prompt:pickupPrompt(active,'scatter'),promptType:'scatter'}
+        ]){
+          draw(changes,control)
+          noGear()
+          if(changes.prompt)find(touch?'TAKE':'X  /  INTERACT')
+          else if(!touch && !classic && control===buttons)assert.equal(visible().length,0)
+        }
+      }
+    }
+    pointer.touch=false
+  }
+  draw({mode:'paused'})
+  draw({mode:'paused'},{...buttons,status:{pressed:true}})
+  draw()
 })
 
 test('wave four and nearby windups have brief cues that yield to the shove action',()=>{
@@ -211,7 +236,7 @@ test('phone buttons respect the thumb area and discard hidden presses',()=>{
     const right=Number(box.style.match(/inset-right\) \+ (\d+)px/)[1])
     assert.ok(width>=48&&height>=48&&width+right<=160)
   }
-  find('FIRE').press={pressed:true,held:true}
+  find('ATTACK').press={pressed:true,held:true}
   pads.find(b=>b.text==='TAKE').press.pressed=true
   const press=draw({prompt:'E · M4A1'})
   assert.equal(press.fire,true)
@@ -223,18 +248,18 @@ test('phone buttons respect the thumb area and discard hidden presses',()=>{
   draw(melee)
   find('SWAP').press.pressed=true
   assert.equal(draw(melee).slot1,true)
-  find('HIT')
+  find('ATTACK')
   draw()
   find('KIT').press.pressed=true
   draw(); draw()
   find('WAVE 02')
   find('SCORE  1375')
   noHealth()
-  find('12 / 48')
+  noGear()
   find('LIGHT').press.pressed=true
   assert.equal(draw().light,true)
   draw()
-  find('FIRE').press.pressed=true
+  find('ATTACK').press.pressed=true
   assert.equal(draw({grabbed:true}).fire,undefined)
   const shove=find('TAP ONCE TO SHOVE')
   assert.equal(visible().filter(b=>b.press).length,1)

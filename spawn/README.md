@@ -10,7 +10,9 @@ The room owns enemies, attacks, the wave clock, score and supply cooldowns. Each
 
 Move with WASD, sprint with Shift, crouch with C or Ctrl and jump with Space. Press Space once to escape a grab. Attack with the primary mouse button. Hold either Option/Alt key, Z or the secondary mouse button to aim. E collects, F toggles the light, R reloads, P pauses and H shows status. Damage reddens the screen and speeds up the heartbeat. Find cover to recover.
 
-Use 1 and 2 for ranged equipment and 3 for melee. You start with an empty first slot, a Glock in the second and a knife in the third. Selecting an empty slot reserves it while you keep holding your current item. Approach a case to see its destination and what it replaces. A replaced item stays in the world briefly for another survivor, with its remaining ammunition. The original pickup returns on its own timer.
+Use 1 and 2 for ranged equipment and 3 for melee. Press **Q** or D-pad left to return to the last item you actually held. Tap again to switch back. Selecting an empty slot reserves it for a pickup without changing your current item or your history. Approach a case and press E to interact. Replaced items stay in the world briefly for another survivor. The original pickup returns on its own timer.
+
+Tap to attack once or hold to repeat. The status view shows wave progress and squad information. Equipment names, slots and ammunition are hidden in every display mode. On touchscreens, use Swap to cycle through items and Attack to repeat the current action.
 
 Runners first appear in wave two. Every fourth wave can bring a boss. From wave five, watch the rooftops for leapers. Move clear when one commits to a jump. If pinned, press Space once to shove it away. If you were already holding Space, release it first. All players in the room face the same threats, even when joining mid-wave.
 

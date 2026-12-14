@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { attackProfile } from '../shared/combat.js'
+import { equipment, swapDuration } from '../shared/campaign.js'
 import { waveAt, maxEnemies } from '../shared/director.js'
 import { createMatch } from './run.js'
 
@@ -347,6 +348,125 @@ test('all enemy channels stay finite during simultaneous combat and repeated dro
   assert.ok(hits > 0 && deaths > 0)
 })
 
+test('all five held actions follow the shared clock across room tick rates with no catch-up bursts', () => {
+  for (const [id, {cadence, capacity}] of Object.entries(equipment)) {
+    if (!capacity) continue
+    for (const rate of [12,20,30,60,120,144]) {
+      const dt = 1/rate
+      const {step, games:[actor,peer]} = room(2, {
+        ...courtyard, pickups:[{type:id,x:0,z:0,floorY:0}]
+      })
+      if (id !== 'pistol') step([{pressed:{collect:true}}],dt)
+      for (let t=0; t<swapDuration+.05; t+=dt) step([],dt)
+      assert.equal(actor.state.weapon,id)
+      const stamps=[]
+      for (let t=0; t<cadence*5.1+dt && stamps.length<6; t+=dt) {
+        const prev=actor.state.ammo
+        step([{held:{fire:true},pressed:{fire:!t}}],dt)
+        if (prev!==actor.state.ammo) {
+          assert.equal(prev-actor.state.ammo,1)
+          stamps.push(actor.state.shotAt)
+        }
+      }
+      assert.equal(stamps.length,6,id+' at '+rate)
+      for (const [i,ts] of stamps.entries()) {
+        const error = ts-stamps[0]-cadence*i
+        assert.ok(error >= -1e-6 && error <= dt+1e-6,id+' '+rate+' error '+error)
+      }
+      assert.equal(peer.state.weapon,'pistol')
+      assert.equal(peer.state.ammo,12)
+      const left=actor.state.ammo
+      for (let t=0;t<cadence+.12;t+=dt) step([],dt)
+      assert.equal(actor.state.ammo,left)
+    }
+  }
+})
+
+test('quick switches preserve outstanding cooldown and cancel a reload only for a valid previous item', () => {
+  const {step, games:[a,b]} = room()
+  const quick={pressed:{quick:true}}, melee={pressed:{slot3:true}}
+  const wait=n=>{for(let i=0;i<n;i++)step()}
+  step([quick])
+  assert.equal(a.state.weapon,'pistol')
+  step([melee])
+  wait(6)
+  step([{pressed:{slot1:true}}])
+  assert.equal(a.state.weapon,'knife')
+  assert.equal(a.state.selectedSlot,1)
+  step([quick])
+  assert.equal(a.state.weapon,'pistol')
+  wait(6)
+  step([{pressed:{collect:true}}])
+  assert.equal(a.state.weapon,'scatter')
+  wait(6)
+  step([fire])
+  assert.equal(a.state.ammo,5)
+  step([quick])
+  assert.equal(a.state.weapon,'pistol')
+  wait(5)
+  step([fire])
+  assert.equal(a.state.ammo,12)
+  wait(5)
+  step([fire])
+  assert.equal(a.state.ammo,11)
+  step([{pressed:{reload:true}}])
+  step([melee])
+  assert.ok(a.state.reloading)
+  assert.equal(a.state.weapon,'pistol')
+  step([quick])
+  assert.equal(a.state.reloading,false)
+  assert.equal(a.state.weapon,'scatter')
+  assert.equal(a.state.ammo,5)
+  assert.equal(a.state.insertMask,0)
+  step([fire])
+  assert.equal(a.state.ammo,5)
+  wait(6)
+  step([quick])
+  wait(34)
+  assert.equal(a.state.weapon,'pistol')
+  assert.equal(a.state.ammo,11)
+  assert.equal(a.state.reserve,48)
+  assert.equal(a.state.insertMask,0)
+  step([{pressed:{reload:true}}])
+  wait(34)
+  assert.equal(a.state.ammo,12)
+  assert.equal(a.state.reserve,47)
+  assert.equal(a.state.insertMask,1)
+  step([quick])
+  assert.equal(a.state.weapon,'scatter')
+  assert.equal(a.state.ammo,5)
+  assert.equal(b.state.weapon,'pistol')
+  assert.equal(b.state.reserve,48)
+  assert.equal(b.state.insertMask,0)
+})
+
+test('Q without a previous item leaves the original reload running', () => {
+  const {step, games:[a]} = room(1)
+  step([fire])
+  step([{pressed:{reload:true}}])
+  step([{pressed:{quick:true}}])
+  assert.equal(a.state.reloading,true)
+  assert.equal(a.state.insertMask,0)
+  for (let i=0;i<34;i++) step()
+  assert.equal(a.state.ammo,12)
+  assert.equal(a.state.reserve,47)
+  assert.equal(a.state.insertMask,1)
+})
+
+test('disconnected and paused clients cannot replay a buffered tap', () => {
+  for (const interruption of ['pause','stale','none']) {
+    const {step, games:[a]} = room()
+    step([fire])
+    step()
+    step([fire])
+    assert.equal(a.state.ammo,11)
+    if (interruption==='pause') { step([pause]); step([pause]) }
+    if (interruption==='stale') step([{stale:true}])
+    for (let i=0; i<8; i++) step()
+    assert.equal(a.state.ammo,interruption==='none'?10:11)
+  }
+})
+
 test('the server owns slot selection, gear claims and timed swaps for both players', () => {
   const station = {
     ...courtyard,
@@ -369,7 +489,7 @@ test('the server owns slot selection, gear claims and timed swaps for both playe
   a.feet.x = 4
   step()
   assert.equal(a.state.promptType, 'ak')
-  assert.equal(a.state.prompt, 'E · AK-47 → 2 · Replace Glock')
+  assert.equal(a.state.prompt, 'E · Interact')
   step([take])
   assert.equal(a.state.weapon, 'ak')
   assert.equal(a.state.pickupType, 'ak')

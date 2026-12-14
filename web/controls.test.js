@@ -127,3 +127,71 @@ test('mouse travel during a camera pulse preserves manual pitch and yaw at both 
     assert.equal(camera.rotation.x,pitch)
   }
 })
+
+test('Q is edge-triggered and ignores repeats, related shortcuts and menus',t=>{
+  const browser=mockBrowser(t),state={mode:'menu'}
+  const input={keys:new Set(),pressed:new Set()}
+  controls({state,input,renderer:{domElement:new EventTarget()},emit(){}})
+  function q(type,details={}){
+    browser.dispatchEvent(Object.assign(new Event(type),{code:'KeyQ',...details}))
+    return input.pressed.delete('KeyQ')
+  }
+  assert.equal(q('keydown'),false)
+  state.mode='playing'
+  assert.equal(q('keydown',{metaKey:true}),false)
+  assert.equal(q('keydown'),true)
+  assert.equal(q('keydown',{repeat:true}),false)
+  assert.equal(q('keydown'),false)
+  q('keyup')
+  assert.equal(q('keydown'),true)
+})
+
+test('unlocked mouse distinguishes a tap, drag and sustained hold, cancelling on pointer loss',t=>{
+  const browser=mockBrowser(t),canvas=new EventTarget(),camera=new PerspectiveCamera()
+  const input={keys:new Set(),pressed:new Set()}
+  const state={mode:'playing',sensitivity:1}
+  let cancelled=0
+  const control=controls({camera,input,state,renderer:{domElement:canvas},level:{height:()=>0},
+    move(){},emit(){},action(name){if(name==='pause')state.mode='paused'},clearPending(){cancelled++}})
+  control.spawn([0,0,0])
+  const mouse=(type,details={})=>(type==='mousedown'?canvas:browser).dispatchEvent(
+    Object.assign(new Event(type),{button:0,buttons:1,...details}))
+  const frames=n=>{for(let i=0;i<n;i++)control.update(1/60)}
+  mouse('mousedown')
+  frames(4)
+  mouse('mouseup')
+  assert.equal(input.pressed.delete('Mouse0'),true)
+  mouse('mousedown')
+  mouse('mousemove',{movementX:7,movementY:0})
+  frames(25)
+  assert.equal(input.fire,false)
+  mouse('mouseup')
+  assert.equal(input.pressed.has('Mouse0'),false)
+  assert.notEqual(camera.rotation.y,0)
+  mouse('mousedown')
+  frames(10)
+  assert.ok(input.fire&&input.pressed.delete('Mouse0'))
+  mouse('mousemove',{movementX:-10,movementY:0})
+  frames(10)
+  assert.ok(input.fire)
+  mouse('mouseup')
+  assert.ok(!input.fire&&!input.pressed.has('Mouse0'))
+  for(const [loss,details] of [
+    ['mouseout',{}],['mouseout',{relatedTarget:canvas,clientX:-1,clientY:0}],
+    ['mousemove',{clientX:-31,clientY:-31}],['pointercancel',{}],['blur',{}]
+  ]){
+    mouse('mousedown')
+    frames(12)
+    const before=cancelled
+    mouse(loss,details)
+    frames(15)
+    assert.ok(cancelled>before)
+    assert.ok(!input.fire&&!input.pressed.has('Mouse0'))
+    mouse('mouseup')
+    assert.equal(input.pressed.has('Mouse0'),false)
+  }
+  state.mode='paused'
+  mouse('mousedown')
+  mouse('mouseup')
+  assert.ok(!input.fire&&!input.pressed.has('Mouse0'))
+})

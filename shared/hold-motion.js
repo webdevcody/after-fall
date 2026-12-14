@@ -55,18 +55,18 @@ export function cameraHold(id,aim,low,run,alert,raise,out={}){
 // short counter-motion keep the foreground from expanding like a zoom.
 // Values are [peak time, settle time, angle, lift, pressure] in rig space.
 const strokes={
-  pistol: [.027,.211,.052,.38,6.42],
+  pistol: [.027,.161,.052,.38,6.42],
   deagle: [.032,.236,.071,.42,8.21],
-  carbine:[.018,.112,.025,.21,4.83],
-  ak:     [.021,.155,.033,.24,5.95],
+  carbine:[.018,.083,.025,.21,4.83],
+  ak:     [.021,.113,.033,.24,5.95],
   scatter:[.033,.338,.054,.37,7.46]
 }
-function impulse(t,crest,end){
+function impulse(t,crest,end,hold=.008){
   if(t<crest){
     const u=t/crest
     return u*(2-u)
   }
-  return 1-ease(t,crest+.008,end)
+  return 1-ease(t,crest+hold,end)
 }
 
 export function shotPose(id,age,focus,reduced,out={}){
@@ -78,7 +78,8 @@ export function shotPose(id,age,focus,reduced,out={}){
   const [crest,end,angle,height,push]=track
   const strength=(1-.12*focus)*(reduced?.28:1)
   const follow=impulse(age,crest*1.62,end*.92)
-  const recoil=impulse(age,crest,end*.8)
+  // Keep a readable peak on slow displays even for the shortest clips.
+  const recoil=end<.12?impulse(age,crest,end,.03):impulse(age,crest,end*.8)
   const settle=Math.sin(Math.PI*ease(age,end*.62,end))**2
   out.pitch=angle*strength*(.14*recoil+.86*follow-.073*settle)
   out.y=height*strength*(.37*recoil+.63*follow-.048*settle)
