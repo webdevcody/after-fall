@@ -2,13 +2,9 @@ import {pose} from '../arms/pose.js'
 import {poses} from './assets.js'
 
 const radians=Math.PI/180
-const nearScale=.22
-// The camera near plane can pass through a raised cuff. Give the short
-// sleeves more depth while keeping their projected position and size.
-const sleeveScale=.48
 const stock=new Map()
 const pieces={}
-let current=null,held=null,lamp=null,rim=null,lastId=''
+let current=null,held=null,lamp=null,rim=null,lastId='',scale=0
 
 function createStock(p){
   const wide=p.type==='scatter',long=p.type==='carbine'
@@ -55,14 +51,13 @@ function attach(eye){
     at:[eye,0,-.5,-.1],rotation:[0,0,0],size:[.1,.1,.1],passable:true,
     handpistol:false,handknife:false,handscatter:false,handcarbine:false,handpush:false
   })
-  const part=(spec,scale=nearScale)=>({
-    at:[eye,0,-.5,-.1],rotation:[0,0,0],passable:true,
-    size:[spec.width*scale,spec.height*scale,scale]
+  const part=()=>({
+    at:[eye,0,-.5,-.1],rotation:[0,0,0],passable:true,size:[.1,.1,.1]
   })
-  pieces.free=spawn({...part(poses.free),handfree:false})
-  pieces.support=spawn({...part(poses.support),handsupport:false})
-  pieces.left=spawn({...part(poses.left,sleeveScale),handleft:false})
-  pieces.right=spawn({...part(poses.right,sleeveScale),handright:false})
+  pieces.free=spawn({...part(),handfree:false})
+  pieces.support=spawn({...part(),handsupport:false})
+  pieces.left=spawn({...part(),handleft:false})
+  pieces.right=spawn({...part(),handright:false})
   // Short falloff confines reflected light to the camera attachments.
   rim=spawn({
     handrim:true,at:[eye,-.047,.036,-.106],color:[.84,.026,237],passable:true,
@@ -74,22 +69,22 @@ function attach(eye){
   })
 }
 
-function select(id){
-  const spec=poses[id]
+function select(id,depth){
+  scale=depth
+  const size=spec=>[spec.width*scale,spec.height*scale,scale]
   held.handpistol=id==='pistol'
   held.handknife=id==='knife'
   held.handscatter=id==='scatter'
   held.handcarbine=id==='carbine'
   held.handpush=id==='shove'
-  held.size=[spec.width*nearScale,spec.height*nearScale,nearScale]
+  held.size=size(poses[id])
+  for(const key in pieces)pieces[key].size=size(poses[key])
   lastId=id
 }
 
 function place(model,frame,lens){
   const p=frame.feetPosition,r=frame.rotation
   // Reproduce the overlay FOV by moving the authored hand pivot along Z.
-  // Scale each attachment uniformly around the eye to preserve its image.
-  const scale=frame.id==='left'||frame.id==='right'?sleeveScale:nearScale
   model.at.x=p.x*scale
   model.at.y=p.y*scale
   model.at.z=-(p.depth+frame.focus*(lens-1))*scale
@@ -118,7 +113,10 @@ export function hands(game,eye,dt){
   }
   const frame=pose(poses,s,dt)
   const id=frame.id
-  if(id!==lastId)select(id)
+  // A high gesture needs extra near-plane clearance. Keep every part at
+  // the same physical scale so a glove cannot occlude its own sleeve.
+  const depth=id==='knife'?.38:s.reloading?.34:.22
+  if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
   place(held,frame,lens)
