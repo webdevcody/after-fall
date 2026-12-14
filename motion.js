@@ -1,4 +1,7 @@
-import {MathUtils as M} from 'three'
+// Shared camera response, usable by both renderers without Three.js.
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
+const lerp=(a,b,t)=>(1-t)*a+t*b
+const damp=(a,b,rate,dt)=>lerp(a,b,1-Math.exp(-rate*dt))
 
 // Keep player heading and collision independent of lens movement. Pitch impulses
 // are removed by controls before applying the next frame's look delta.
@@ -13,14 +16,20 @@ export function carriage(){
     const amount=s.reducedMotion?0:s.aiming?.24:1
     const target=s.grounded&&!s.grabbed?Math.min(s.speed/3.4,1.45):0
     phase+=target*dt*(s.running?9.2:11.1)
-    pace=M.damp(pace,target,12,dt)
-    bank=M.damp(bank,M.clamp(turn,-4,4)*.011-strafe*.026,9,dt)
-    roll=M.damp(roll,bank+.024*Math.sin(phase)*pace+kick*1.8,18,dt)
-    const breath=Math.sin(s.breathPhase)*(.002+.004*s.exertion)
+    pace=damp(pace,target,12,dt)
+    bank=damp(bank,clamp(turn,-4,4)*.011-strafe*.026,9,dt)
+    roll=damp(roll,bank+.024*Math.sin(phase)*pace+kick*1.8,18,dt)
+    const breath=Math.sin(s.breathPhase??0)*(.002+.004*(s.exertion??0))
     const bob=Math.cos(phase*2+.28)*pace
-    kick=M.damp(kick,0,11,dt)
-    bump=M.damp(bump,0,10,dt)
-    s.roll=roll*amount
+    kick=damp(kick,0,11,dt)
+    bump=damp(bump,0,10,dt)
+    // Carry the authored shoulder arc into the horizon only. Rotation
+    // about the optical axis leaves the center of the view invariant.
+    const sway=clamp(s.swingSway??0,-1,1)
+    const drive=clamp(s.swingDrive??0,0,1)
+    const contact=clamp(s.swingImpact??0,0,1)
+    const shoulder=sway*(.025+.012*drive-.008*contact)
+    s.roll=(roll+shoulder)*amount
     return {
       pitch:amount*(breath+kick+.008*bob+.32*bump),
       height:amount*(.026*bob+breath*1.4+bump)
@@ -37,8 +46,26 @@ export function collapse(start,ground,t,reduced){
   const fall=u*u,after=Math.max(0,t-duration)
   const rebound=Math.exp(-8*after)*Math.sin(18*after)
   return {
-    y:M.lerp(start.y,ground+.24,fall)+.105*rebound,
-    pitch:M.lerp(start.pitch,.54,u*(2-u))-.13*rebound,
-    roll:M.lerp(start.roll,-1.21,fall)+.23*rebound
+    y:lerp(start.y,ground+.24,fall)+.105*rebound,
+    pitch:lerp(start.pitch,.54,u*(2-u))-.13*rebound,
+    roll:lerp(start.roll,-1.21,fall)+.23*rebound
+  }
+}
+
+// A low grab pulls the view down to the crawler's face. Return to the
+// previous pitch on release, letting the player's first look take priority.
+export function focusPitch(){
+  let restore=null
+  return (pitch,dt,low,dy,range,manual=false)=>{
+    if(dy!=null){
+      restore=low?(restore??Math.max(-.5,pitch)):null
+      const height=low?dy+.065:clamp(dy,-.36,.35)
+      return damp(pitch,Math.atan2(height,Math.max(.18,range)),low?8:13,dt)
+    }
+    if(manual||restore===null||Math.abs(restore-pitch)<.001){
+      restore=null
+      return pitch
+    }
+    return damp(pitch,restore,6.5,dt)
   }
 }

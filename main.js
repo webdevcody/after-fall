@@ -2,7 +2,7 @@ import * as T from 'three'
 import {atmosphere} from './atmosphere.js'
 import {controls} from './controls.js'
 import {playerState,playerActions,records,keepRecords} from './campaign.js'
-import {director,pointsForKill,spawnPicker,waveAt} from './director.js'
+import {director,pointsForKill,spawnPicker,waveAt,waveBonus} from './director.js'
 import {move,visible} from './navigation.js'
 import {createTown} from './town.js'
 import {createPickups,supplies} from './routes.js'
@@ -93,7 +93,7 @@ function action(name,value){
 function tickWaves(){
   Object.assign(state,waveDisplay(state.time))
   advance(state.time,ctx.survivors.remaining(),spawn,({wave,waveDuration})=>{
-    if(wave>1)award((wave-1)*250)
+    if(wave>1)award(waveBonus(wave-1))
     emit('wave',{wave,duration:waveDuration})
   })
   state.remaining=ctx.survivors.remaining()

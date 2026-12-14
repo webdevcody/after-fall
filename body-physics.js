@@ -28,9 +28,10 @@ function solveLink({a,b,lo,hi,gain}) {
 // A compact position-based rig. No additional physics world or body allocations
 // on respawn. Missing detail joints select the emergency low-detail pose path.
 export function createBodyPhysics(actor,bones,level) {
-  if(!bones.HandL||!bones.FootL||!bones.FingersR||!bones.Neck)return null
+  if(!bones.Spine||!bones.HandL||!bones.FootL||!bones.FingersR||!bones.Neck)return null
   const {root,mutant}=actor,s=actor.scale??root.scale.y
   const points=[], links=[], limbs=[]
+  let livePoints=points, liveLinks=links, liveLimbs=limbs
   const contact=bodyContacts(level)
   const inverse=new Matrix4(),basis=new Matrix4()
   const dx=new V(),dy=new V(),dz=new V(),scratch=new V()
@@ -60,6 +61,8 @@ export function createBodyPhysics(actor,bones,level) {
     const elbow=point('LowerArm'+side,large ? .124 : .075,large ? 3.3 : 1.55)
     const wrist=point('Hand'+side,large ? .105 : .074,large ? 2 : 1.1)
     const hand=point('Fingers'+side,large ? .091 : .082,.68)
+    wrist.mask=hand.mask=side==='L' ? 1 : 2
+    heel.mask=toe.mask=side==='L' ? 4 : 8
     // A limp hand slides out from under the body instead of bracing it.
     wrist.friction=hand.friction=.10
     elbow.friction=.36
@@ -145,6 +148,20 @@ export function createBodyPhysics(actor,bones,level) {
   }
   function capture() {
     sample(0)
+    // The upper arm and thigh still participate in a fall. Shorten their
+    // contact proxies and remove constraints beyond each exposed end so
+    // an absent hand or foot cannot prop the rest of the body off the floor.
+    const lost=actor.lost??0
+    if(lost) {
+      for(const {hip,knee,heel,shoulder,elbow,wrist} of sides) {
+        if(wrist.mask&lost)elbow.x.lerp(shoulder.x,.36)
+        if(heel.mask&lost)knee.x.lerp(hip.x,.31)
+      }
+      livePoints=points.filter(p=>!(p.mask&lost))
+      const intact=({a,b})=>!((a.mask|b.mask)&lost)
+      liveLinks=links.filter(intact)
+      liveLimbs=limbs.filter(intact)
+    }
     inverse.copy(root.matrixWorld).invert()
     origin.copy(bones.Pelvis.position)
     for(const p of points) p.local.copy(p.x).applyMatrix4(inverse)
@@ -183,7 +200,7 @@ export function createBodyPhysics(actor,bones,level) {
     orient(joints.Neck,q.multiplyQuaternions(q2,joints.Neck.rest))
     orient(joints.Head,q.multiplyQuaternions(q2,joints.Head.rest))
     // Parallel transport avoids 180-degree twists when a hanging arm goes up.
-    for(const {a,b,dir} of limbs) {
+    for(const {a,b,dir} of liveLimbs) {
       const j=joints[a.bone.name]
       dx.subVectors(b.local,a.local).normalize()
       if(a===left.heel||a===right.heel) {
@@ -203,6 +220,7 @@ export function createBodyPhysics(actor,bones,level) {
   function knees() {
     dx.subVectors(left.hip.x,right.hip.x).normalize()
     for(const {hip,knee,heel} of sides) {
+      if(heel.mask&actor.lost)continue
       dy.subVectors(heel.x,hip.x).normalize()
       dz.crossVectors(dy,dx)
       const bend=scratch.subVectors(knee.x,hip.x).dot(dz)
@@ -225,7 +243,7 @@ export function createBodyPhysics(actor,bones,level) {
   function simulate() {
     age+=step
     let available=0
-    for(const p of points) {
+    for(const p of livePoints) {
       p.wall=p.grounded=false
       p.old.copy(p.x)
       p.v.y-=9.81*step
@@ -233,12 +251,12 @@ export function createBodyPhysics(actor,bones,level) {
       p.x.addScaledVector(p.v,step)
     }
     for(let pass=0;pass<6;pass++) {
-      for(let i=0;i<links.length;i++) solveLink(links[i])
+      for(let i=0;i<liveLinks.length;i++) solveLink(liveLinks[i])
       knees()
-      for(let i=0;i<points.length;i++)contact.solve(points[i])
+      for(let i=0;i<livePoints.length;i++)contact.solve(livePoints[i])
     }
     let energy=0,support=0
-    for(const p of points) {
+    for(const p of livePoints) {
       const down=p.v.y
       p.v.subVectors(p.x,p.old).multiplyScalar(.995/step).clampLength(0,6.2)
       if(p.grounded) {
@@ -253,7 +271,7 @@ export function createBodyPhysics(actor,bones,level) {
     }
     // Projection and abrupt contacts at curb edges must never add energy.
     const scale=min(1,sqrt(available/max(energy,1e-8))) * (support>=4 ? .95 : 1)
-    for(const p of points)p.v.multiplyScalar(scale)
+    for(const p of livePoints)p.v.multiplyScalar(scale)
     // Once the hips hit, extended arms may momentarily brace the torso.
     // Transfer its remaining weight along the lean until a shoulder rests.
     const upright=pelvis.grounded&&chest.x.y-pelvis.x.y>.163*s
@@ -378,6 +396,7 @@ export function createBodyPhysics(actor,bones,level) {
         j.kick.set(0,0,0);j.bend.set(0,0,0)
       }
       for(const p of points)p.v.set(0,0,0)
+      livePoints=points;liveLinks=links;liveLimbs=limbs
       active.clear()
       dead=sleeping=sampled=reacting=false
       age=quiet=carry=0

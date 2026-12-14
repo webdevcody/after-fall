@@ -70,7 +70,8 @@ export function handMotion({camera,state,survivors}){
       check=.092
       const target=survivors.visibleThreat()
       if(target){
-        const near=clamp(1-camera.position.distanceTo(target)/12,0,1)
+        const p=camera.position
+        const near=clamp(1-Math.hypot(p.x-target.x,p.y-target.y,p.z-target.z)/12,0,1)
         hold=Math.max(hold,1.3)
         alert=Math.max(alert,.32+.68*near)
       }

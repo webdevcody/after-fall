@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {infectedBody,loadInfected,infectionGrain} from './infected.js'
 import {createBodyPhysics} from './body-physics.js'
+import {createSeverance} from './severance.js'
+import {crawlDriver} from './crawl.js'
 import {maxEnemies as livingLimit} from './director.js'
 
 // Live slots and fallen bodies share room. Even if the wave director switches
@@ -24,12 +26,14 @@ export function infectedPool(ctx,group,fx) {
     group.add(root)
     const a={
       kind,id,mutant,root,scale,position:root.position,style:(id+1)%5,
-      hp:0,radius:mutant ? .298 : .252,
+      hp:0,lost:0,crawling:false,radius:mutant ? .298 : .252,
       waypoint:new T.Vector3(),push:new T.Vector3(),sequence:0,generation:0
     }
     a.body=infectedBody(a,models.get(kind),grain,level.height,wardrobe)
     level.lightActor?.(root)
     a.physics=createBodyPhysics(a,a.body.bones,level)
+    a.sever=createSeverance(a,a.body.bones,level,group)
+    a.crawl=crawlDriver(a,a.body.bones,level.height)
     if(shadows) a.body.castShadow()
     slots.push(a)
     return a
@@ -50,6 +54,7 @@ export function infectedPool(ctx,group,fx) {
   })
   function retire(a) {
     a.root.visible=false
+    a.sever?.reset()
     a.hp=0
     fx.shade(a.id,0,0,0,0,0)
   }
@@ -90,6 +95,10 @@ export function infectedPool(ctx,group,fx) {
     a.root.rotation.set(0,atan2(player.x-x,player.z-z)+seed*.46,0,'YXZ')
     a.root.visible=true
     a.hp=mutant ? 132 : 64
+    a.crawl.reset()
+    a.crawling=false
+    a.lost=0
+    a.sever?.reset()
     a.alive=0
     a.strideScale=1
     a.distance=10
@@ -126,7 +135,10 @@ export function infectedPool(ctx,group,fx) {
   }
   function dispose() {
     disposed=true
-    for(const a of slots) a.physics?.dispose?.()
+    for(const a of slots) {
+      a.physics?.dispose?.()
+      a.sever?.dispose()
+    }
     for(const model of models.values()) if(model) group.add(model.scene)
     models.clear()
     wardrobe.clear()

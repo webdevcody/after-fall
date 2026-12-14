@@ -27,7 +27,7 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 
 The flashlight starts on. The default immersive display leaves most of the view clear. Select **Classic** in settings for continuous readouts. **Reduced motion** follows your system preference until changed and disables camera sway, directional smear, lightning and the falling camera.
 
-When grabbed, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload.
+When grabbed, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload. Losing an arm changes how an infected reaches. Losing a leg makes it crawl, and it can still grab you at ankle height. The camera dips toward the crawler and returns after the shove. Moving the mouse vertically lets you take over immediately.
 
 ## Stay alive
 

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {infectedPool,livingLimit,slotLimit} from './infected-pool.js'
 import {resolveContacts} from './infected-contact.js'
+import {limbBits} from './infected-segments.js'
 import {createImpacts} from './impacts.js'
 import {pursuit} from './pursuit.js'
 import {advanceWalk,impactPhase} from './infected-motion.js'
@@ -32,9 +33,11 @@ export function createSurvivors(ctx) {
   const releasePoint=new T.Vector3()
   let thrown=null,followUp=false
   state.grabbed=false
+  state.lowGrab=false
 
   function shade(a,fall=0) {
     const {position:p,scale:s,id}=a, angle=a.root.rotation.y
+    if(a.crawling)fall=1
     if(fall) a.body.bones.Pelvis.getWorldPosition(centre)
     else centre.copy(p)
     fx.shade(id,centre.x,centre.z,angle,1.14*s,(.86+1.74*fall)*s)
@@ -77,22 +80,34 @@ export function createSurvivors(ctx) {
   function attack(kind) {
     if(disposed || state.mode!=='playing' || holder) return false
     return resolveContacts(ctx,actors,kind,(a,hit,direction,damage)=>{
-      const {point,headshot,bone}=hit
+      const {point,headshot,bone,limb}=hit
       a.hp-=damage
       const killed=a.hp<=0
       a.body.hurt(point,bone)
       const impulse=kind==='knife' ? .75 : kind==='scatter' ? 1.45 : headshot ? 1.25 : 1
+      const dropped=limb && limbBits[limb]>=4 && !a.crawling && !killed
+      if(limb) {
+        a.lost|=limbBits[limb]
+        a.sever?.sever(limb,direction,impulse)
+        if(dropped) {
+          a.crawling=true
+          a.crawl.begin()
+          a.rush=a.rushTime=a.velocity=0
+          a.cooldown=1.02
+        }
+      }
       a.physics?.impact(point,direction,impulse,killed,bone)
-      fx.burst(point,direction,killed,headshot)
-      ctx.emit('hit',{position:point,enemyPosition:a.position,kind:a.kind,headshot,killed,weapon:kind})
+      fx.burst(point,direction,killed||!!limb,headshot)
+      ctx.emit('hit',{position:point,enemyPosition:a.position,kind:a.kind,headshot,killed,weapon:kind,
+        limb,lost:a.lost,crawling:a.crawling})
       if(killed) {
         count--
         transition(a,'fall',1.14)
         ctx.emit('kill',{kind:a.kind,position:a.position,headshot,weapon:kind})
-      } else if(a.action!=='shove' && (a.brace<=0 || headshot)) {
-        transition(a,'hit',a.mutant ? .31 : .37)
+      } else if(dropped || (a.action!=='shove' && (a.brace<=0 || headshot || limb))) {
+        transition(a,'hit',dropped ? .87 : a.mutant ? .31 : .37)
         a.brace=a.mutant ? 1.35 : .48
-        a.push.copy(direction).multiplyScalar(a.mutant ? .72 : 1.39)
+        a.push.copy(direction).multiplyScalar(dropped ? .72 : a.mutant ? .72 : 1.39)
       }
     })
   }
@@ -113,7 +128,8 @@ export function createSurvivors(ctx) {
       a.body.pose(dt,true)
       a.settled=a.physics.update(dt)
     } else {
-      a.body.pose(dt)
+      a.body.pose(dt,a.crawling)
+      if(a.crawling)a.crawl.pose(dt)
       a.settled=a.elapsed>=a.duration
     }
     shade(a,smoothstep(a.elapsed,.12,.87))
@@ -123,6 +139,7 @@ export function createSurvivors(ctx) {
   function grab(a) {
     holder=a
     state.grabbed=true
+    state.lowGrab=a.crawling
     transition(a,'grab')
     a.hurtAt=.9
     a.velocity=0
@@ -133,6 +150,7 @@ export function createSurvivors(ctx) {
     const a=holder
     holder=null
     state.grabbed=false
+    state.lowGrab=false
     grace=1.65
     releasePoint.copy(player)
     thrown=shoved ? a : null
@@ -180,7 +198,7 @@ export function createSurvivors(ctx) {
       if(blocked>.001) ctx.move(p,-dx*blocked/d,-dz*blocked/d,a.radius)
     }
     const moved=hypot(p.x-oldX,p.z-oldZ)
-    if(advanceWalk(a,-moved))cue('enemyStep',a)
+    if(!a.crawling && advanceWalk(a,-moved))cue('enemyStep',a)
     return moved>.0001
   }
 
@@ -190,7 +208,7 @@ export function createSurvivors(ctx) {
     let delta=atan2(sin(angle),cos(angle))
     // Continue an established pivot when a crossing target is directly behind.
     if(Math.abs(delta)>2.66 && delta*a.turnRate< -1.1) delta-=Math.sign(delta)*2*Math.PI
-    const maxRate=a.mutant ? 4.12 : 3.23
+    const maxRate=a.crawling ? 2.46 : a.mutant ? 4.12 : 3.23
     a.turnLead=clamp(delta,-.72,.72)
     a.turnRate=damp(a.turnRate,clamp(delta*7,-maxRate,maxRate),14,dt)
     const step=a.turnRate*dt
@@ -240,11 +258,12 @@ export function createSurvivors(ctx) {
     // The planted leg carries the weight through each stride. Brake before
     // sharp turns, then travel with the hips rather than sliding sideways.
     const cycle=a.gait*2*Math.PI
-    const stride=1+.109*cos(cycle*2-.44)+a.asymmetry*sin(cycle)+.058*sin(a.alive*3.1+a.id)
+    const stride=a.crawling ? .92+.41*sin(2*cycle-.77)+.11*sin(cycle) :
+      1+.109*cos(cycle*2-.44)+a.asymmetry*sin(cycle)+.058*sin(a.alive*3.1+a.id)
     // Telegraph one short, committed rush with a shoulder lift and a
     // breath. No burst in a packed doorway or on a sharp change of course.
     if(d>7.6 && a.limp<.7) a.rushReady=true
-    if(a.rushReady && clearRun && d<a.rushAt && d>2.58 && packed<.52 &&
+    if(!a.crawling && a.rushReady && clearRun && d<a.rushAt && d>2.58 && packed<.52 &&
       !rushDelay && !holder && !grace && !windup && error<.47 && effort>.81) {
       a.rushReady=false
       a.rushTime=1.18
@@ -254,7 +273,9 @@ export function createSurvivors(ctx) {
     }
     const align=1-smoothstep(error,.22,1.24)
     const braking=.67+.33*smoothstep(d,1.11*a.scale,1.9)
-    const pace=a.baseSpeed+ramp*(a.mutant ? .42 : .36)+a.rush*(.48+.18*ramp)
+    const pace=a.crawling ?
+      ((a.mutant ? .69 : .52)+.1*ramp-.067*((a.lost&1)+((a.lost>>1)&1))) :
+      a.baseSpeed+ramp*(a.mutant ? .42 : .36)+a.rush*(.48+.18*ramp)
     a.strideScale=1+clamp((pace-(a.mutant ? 1.44 : .98))*.24,0,.16)
     const speed=pace*stride*align*braking*clear*min(1,effort)*smoothstep(effort,.061,.15)
     a.velocity=damp(a.velocity,speed,speed<a.velocity ? 14 : 7.2,dt)
@@ -277,7 +298,9 @@ export function createSurvivors(ctx) {
     const oldX=p.x, oldZ=p.z
     ctx.move(p,mx,mz,a.radius)
     const moved=hypot(p.x-oldX,p.z-oldZ)
-    if(advanceWalk(a,moved) && d<12) cue('enemyStep',a)
+    if(a.crawling) {
+      a.gait+=moved/(.746*a.scale)
+    } else if(advanceWalk(a,moved) && d<12) cue('enemyStep',a)
     a.stopped=moved>dt*(a.action==='walk' ? .063 : .107) ? 0 : a.stopped+dt
     if(!a.stopped && a.action!=='walk') transition(a,'walk')
     if((a.stopped>.19 || (a.stopped && a.action!=='walk')) && a.action!=='idle') transition(a,'idle')
@@ -305,10 +328,10 @@ export function createSurvivors(ctx) {
     }
     a.rushTime=max(0,a.rushTime-dt)
     a.rush=smoothstep(a.rushTime,0,.41)*(1-smoothstep(a.rushTime,.83,1.18))
-    const reach=(1.186+.04*a.hunch)*a.scale
+    const reach=(a.crawling ? 1.121 : 1.186+.04*a.hunch)*a.scale
     let moved=false
     eye.copy(p)
-    eye.y+=1.27*a.scale
+    eye.y+=(a.crawling ? .37 : 1.27)*a.scale
     if(a.action==='grab') {
       turn(a,dx,dz,dt)
       if(a.elapsed>=a.hurtAt) {
@@ -329,7 +352,7 @@ export function createSurvivors(ctx) {
         turn(a,dx,dz,dt)
         // Shift weight into the player's shoulders, leaving room for the
         // hands and face even when the player rushed into the wind-up.
-        const step=clamp(d-(.983+.021*a.hunch)*a.scale,-dt*1.35,dt*.77)
+        const step=clamp(d-(a.crawling ? .943 : .983+.021*a.hunch)*a.scale,-dt*1.35,dt*.77)
         if(!a.swipe && d>.01 && ctx.visible(eye,player)) {
           ctx.move(p,dx*step/d,dz*step/d,a.radius)
           moved=true
@@ -339,7 +362,7 @@ export function createSurvivors(ctx) {
         windup=null
         rearm=.135
         const facing=dx*sin(a.root.rotation.y)+dz*cos(a.root.rotation.y)>d*.69
-        if(!holder && facing && d<reach+.1 && ctx.visible(eye,player) && player.y-p.y<2.18) {
+        if(!holder && facing && d<reach+.1 && ctx.visible(eye,player) && player.y-p.y<(a.crawling ? 1.91 : 2.18)) {
           if(a.swipe) {
             if(hypot(player.x-releasePoint.x,player.z-releasePoint.z)<.75)
               ctx.damage(a.mutant ? 11 : 7,p)
@@ -355,9 +378,9 @@ export function createSurvivors(ctx) {
         windup=a
         a.swipe=counter
         if(counter)followUp=false
-        a.strikeSide=-a.strikeSide
+        a.strikeSide=(a.lost&3)===1 ? -1 : (a.lost&3)===2 ? 1 : -a.strikeSide
         const duration=(a.mutant ? .93 : 1.025)+.104*sin(a.id+a.sequence)+a.limp*.089-.092*ramp
-        transition(a,'lunge',counter ? 1.02 : max(.79,duration))
+        transition(a,'lunge',counter ? 1.02 : a.crawling ? 1.14 : max(.79,duration))
         a.struck=false
         a.cooldown=a.duration+.43
         cue('enemyAttack',a)
@@ -370,12 +393,17 @@ export function createSurvivors(ctx) {
       shade(a)
     }
     if(a.action!=='walk') a.velocity=damp(a.velocity,0,16,dt)
-    a.body.pose(dt)
+    a.body.pose(dt,a.crawling)
+    if(a.crawling) {
+      a.crawl.pose(dt)
+      shade(a)
+    }
     a.physics?.update(dt)
   }
 
   function blockPlayer(pos,radius) {
     for(const a of actors) if(a.hp>0) {
+      if(a.crawling && pos.y-a.position.y>2.07)continue
       const dx=pos.x-a.position.x,dz=pos.z-a.position.z
       const stop=radius+a.radius+.19,d=hypot(dx,dz)
       if(d<stop) ctx.move(pos,d ? dx*(stop/d-1) : stop,d ? dz*(stop/d-1) : 0,radius)
@@ -392,11 +420,12 @@ export function createSurvivors(ctx) {
     for(const a of actors) {
       if(a.hp<=0)continue
       const {position:p}=a
-      const dx=p.x-player.x,dy=p.y+1.23*a.scale-player.y,dz=p.z-player.z
+      const height=(a.crawling ? .39 : 1.23)*a.scale
+      const dx=p.x-player.x,dy=p.y+height-player.y,dz=p.z-player.z
       const d=hypot(dx,dy,dz)
       if(d>=range || dx*forward.x+dy*forward.y+dz*forward.z<.6*d) continue
       eye.copy(p)
-      eye.y+=1.23*a.scale
+      eye.y+=height
       if(!ctx.visible(player,eye))continue
       closest=p
       range=d
@@ -412,6 +441,15 @@ export function createSurvivors(ctx) {
     return target
   }
   return {
+    ...(import.meta.env?.DEV ? {debugActors:()=>actors.filter(a=>a.root.visible).map(a=>{
+      const bones={}
+      a.root.updateWorldMatrix(true,true)
+      for(const [key,node] of Object.entries(a.body.bones)) {
+        if(node.isBone || node.isGroup)bones[key]=new T.Vector3().setFromMatrixPosition(node.matrixWorld)
+      }
+      return {id:a.id,kind:a.kind,hp:a.hp,action:a.action,lost:a.lost,crawling:a.crawling,
+        position:a.position.clone(),bones}
+    })} : {}),
     ready:pool.ready,spawn,recycle,attack,blockPlayer,nearest,remaining:()=>count,
     grabber:()=>holder?.position??null,grabFocus,visibleThreat,shove,cancelGrab,
     event(name) {
@@ -430,6 +468,7 @@ export function createSurvivors(ctx) {
       pool.updateShadows()
       for(const a of actors) {
         animate(a,dt)
+        if(a.lost && a.root.visible)a.sever?.update(dt)
         if(state.mode!=='playing' || state.health<=0) break
       }
       fx.update(dt)

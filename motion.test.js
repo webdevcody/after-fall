@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {carriage,collapse} from './motion.js'
+import {carriage,collapse,focusPitch} from './motion.js'
 
 const runner=()=>({speed:5.1,running:true,grounded:true,exertion:1,breathPhase:1})
 
@@ -40,4 +40,34 @@ test('reduced motion suppresses step, hit and death offsets',()=>{
   assert.ok(!s.roll&&!offset.pitch&&!offset.height)
   const start={y:1.3,pitch:.27,roll:0}
   assert.deepEqual(collapse(start,0,1,true),start)
+})
+
+test('alternating shoulder arcs bank the horizon without deflecting the view',()=>{
+  const sample=(swingSway,reducedMotion=false)=>{
+    const s={...runner(),swingSway,swingDrive:1,swingImpact:.5,reducedMotion}
+    const offset=carriage().update(s,1/60,0,0)
+    return {offset,roll:s.roll}
+  }
+  const rest=sample(0),left=sample(-1),right=sample(1)
+  assert.deepEqual(rest.offset,left.offset)
+  assert.deepEqual(rest.offset,right.offset)
+  assert.ok(left.roll<rest.roll&&rest.roll<right.roll)
+  assert.ok(Math.abs(right.roll-left.roll)<.08)
+  assert.ok(!sample(1,true).roll)
+})
+
+test('ankle holds frame a low attacker and return smoothly unless the player intervenes',()=>{
+  for(const fps of [16,60,144]){
+    const track=focusPitch()
+    let pitch=.07
+    for(let i=0;i<fps;i++)pitch=track(pitch,1/fps,true,-1.24,.54)
+    assert.ok(pitch< -1&&pitch> -1.26)
+    for(let i=0;i<fps*2;i++)pitch=track(pitch,1/fps,false,null,0)
+    assert.ok(Math.abs(pitch-.07)<.001)
+    pitch=track(pitch,1/fps,true,-1.24,.54)
+    assert.equal(track(pitch,1/fps,false,null,0,true),pitch)
+    assert.equal(track(pitch,1/fps,false,null,0),pitch)
+    for(let i=0;i<fps;i++)pitch=track(pitch,1/fps,false,-1.24,.54)
+    assert.ok(pitch>-.60)
+  }
 })
