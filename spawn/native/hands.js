@@ -121,9 +121,10 @@ export function hands(game,eye,dt){
   }
   const frame=pose(poses,s,dt)
   const id=frame.id
-  // A high gesture needs extra near-plane clearance. Keep every part at
-  // the same physical scale so a glove cannot occlude its own sleeve.
-  const depth=id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
+  // The long silhouettes continue past the bottom edge. Push the entire
+  // assembly out of the near plane, scaling every camera offset equally
+  // so framing and wrist contacts hold even during the action tilt.
+  const depth=frame.cradle?.50:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
@@ -134,7 +135,13 @@ export function hands(game,eye,dt){
   pieces.left.handleft=!!frame.left
   pieces.right.handright=!!frame.right
   for(const id in pieces)if(frame[id])place(pieces[id],frame[id],lens)
-  rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised
+  // Follow the long assembly with its fill. Double the distance needs four
+  // times the intensity to preserve the same surface brightness.
+  const fill=frame.cradle?depth/.22:1
+  rim.at.y=-.047*fill
+  rim.at.z=-.106*fill
+  rim['light/lamp'].range=.24*fill
+  rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised*fill*fill
   const age=s.time-s.shotAt
   const flash=Math.max(0,1-age/.09)
   lamp['light/lamp'].intensity=(id==='scatter'?155:id==='carbine'?91:id==='deagle'?138:118)*flash*flash*(me.reduceFlashing?.23:1)

@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { readFileSync } from 'node:fs'
+import { Euler, Matrix4, Vector3 } from 'three'
 import { build } from 'esbuild'
 import { cases } from '../../shared/case-marks.js'
 import { equipment, playerState } from '../../shared/campaign.js'
@@ -40,8 +42,61 @@ async function fixture(){
   const game={state,supplies:[pickup]}
   const eye={camera:1.35}
   const step=()=>{state.time+=1/60;device.adapter.hands(game,eye,1/60)}
-  return {actors,pickup,state,step,clear:()=>device.adapter.hands(null,eye,0)}
+  return {actors,pickup,state,eye,step,clear:()=>device.adapter.hands(null,eye,0)}
 }
+
+// Collect camera-side vertices from the actual baked meshes. The far end
+// of the silhouette cannot reach the near plane in these poses.
+function foreground(id){
+  const bytes=readFileSync(new URL('./'+id+'.glb',import.meta.url))
+  const end=20+bytes.readUInt32LE(12)
+  const file=JSON.parse(bytes.toString('utf8',20,end))
+  const vertices=[]
+  for(const mesh of file.meshes)for(const part of mesh.primitives){
+    const pos=file.accessors[part.attributes.POSITION]
+    const buffer=file.bufferViews[pos.bufferView]
+    const start=end+8+(buffer.byteOffset||0)+(pos.byteOffset||0)
+    for(let i=0;i<pos.count;i++){
+      const offset=start+i*(buffer.byteStride||12)
+      const z=bytes.readFloatLE(offset+8)
+      if(z>0)vertices.push(new Vector3(bytes.readFloatLE(offset),bytes.readFloatLE(offset+4),z))
+    }
+  }
+  return vertices
+}
+
+test('long foreground silhouettes clear the camera near plane through motion and zoom',async()=>{
+  const {actors,state,eye,step,clear}=await fixture()
+  const vertex=new Vector3()
+  const near=.05
+  for(const id of ['ak','carbine','scatter']){
+    state.weapon=id
+    const points=foreground(id)
+    let minimum=Infinity
+    for(let i=0;i<240;i++){
+      state.aiming=i>=16&&i<48
+      state.running=state.moving=i>=76&&i<100
+      state.reloading=i>=110&&i<220
+      if(i===110){state.reloadAt=state.time;state.reloadDuration=1.85}
+      const fov=(state.aiming?56:state.running?85:82)*Math.PI/180
+      eye.camera+=(fov-eye.camera)*(1-Math.exp(-14/60))
+      step()
+      const item=[...actors].find(a=>a['hand'+id])
+      for(const a of actors)if(a.handcradle||a.handleft||a.handright)assert.equal(a.size[2],item.size[2])
+      const {rotation:r,at,size}=item
+      const matrix=new Matrix4().makeRotationFromEuler(new Euler(-r.x,r.y-Math.PI,-r.z,'YXZ'))
+        .scale(new Vector3().setScalar(size[2])).setPosition(at.x,at.y,at.z)
+      const slope=Math.tan(eye.camera/2)
+      for(const point of points){
+        vertex.copy(point).applyMatrix4(matrix)
+        const h=-vertex.z*slope
+        if(Math.abs(vertex.x)<h*16/9&&Math.abs(vertex.y)<h)minimum=Math.min(minimum,-vertex.z)
+      }
+    }
+    assert.ok(minimum>near&&Number.isFinite(minimum),id+' nearest visible depth '+minimum)
+  }
+  clear()
+})
 
 test('native pickup swaps replace visible models on the same node even when updates skip cooldown',async()=>{
   const {actors,pickup,state,step,clear}=await fixture()
