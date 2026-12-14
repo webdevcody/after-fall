@@ -1,5 +1,6 @@
-export const schema = { lost: 'u8', piece: 'u8', style: 'u8', role: 'u8', charge: 'f32' }
+export const schema = { lost: 'u8', piece: 'u8', style: 'u8', role: 'u8', charge: 'f32', fracture: 'u8' }
 export const local = true
+export const textures = { afWear: { source: '@asset:spawn/creatures/weathering.png' } }
 
 export function styleOf(e) {
   return e.mutant ? 8 : e.role === 'leaper' ? 9 : e.role === 'runner' ? (e.id % 2 ? 6 : 2) : e.id & 7
@@ -10,7 +11,7 @@ export const modelHeight = e => e.mutant ? 2.02043 : 1.87128
 
 export function appearance(e, lost = 0, piece = 0) {
   const role = e.role === 'leaper' ? 3 : e.role === 'boss' ? 2 : e.role === 'runner' ? 1 : 0
-  return { lost, piece, role, charge: 0, style: styleOf(e) }
+  return { lost, piece, role, charge: 0, style: styleOf(e), fracture: 0 }
 }
 
 // One GLB per species. The material mask shows just the removed part on a

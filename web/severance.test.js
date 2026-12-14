@@ -7,6 +7,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createSeverance, pieceLimit } from './severance.js'
 import { createBodyPhysics } from '../shared/actors/body-physics.js'
 import { limbBits, splitInfected } from '../shared/actors/infected-segments.js'
+import { rupture } from '../shared/rupture.js'
+import { contactZone } from './infected-contact.js'
 
 const loader = new GLTFLoader().register(() => ({ name: 'SkipImages', loadTexture: async () => null }))
 const level = { height: () => 0, walls: [[-2, -1.7, 2, -1.45, 1.5]], bounds: [-5, -5, 5, 5] }
@@ -121,5 +123,69 @@ for (const name of ['walker', 'mutant']) {
     assert.equal(actors[0].meshes[0].geometry, actors[3].meshes[0].geometry)
     for (const a of actors) a.sever.dispose()
     assert.equal(detached(scene).length, 0)
+  })
+}
+
+
+for(const species of ['walker','mutant']){
+  const make=await fixture(species)
+  test(species+' keeps asymmetric contact tied to a rotated rig including a crawl',()=>{
+    const {actor,bones,scene,sever,body}=make()
+    for(const yaw of [0,1.57,3.14,-2.34])for(const pitch of [0,1.4]){
+      actor.root.rotation.set(pitch,yaw,0)
+      scene.updateMatrixWorld(true)
+      const at=k=>bones[k].getWorldPosition(new Vector3())
+      const across=at('UpperArmL').sub(at('UpperArmR')).normalize()
+      for(const side of [-1,0,1])for(const [h,region] of [[.4,'waist'],[1.19,'chest']]){
+        const p=at('Pelvis').lerp(at('Chest'),h).addScaledVector(across,-.13*side)
+        const zone=contactZone(bones,p,false)
+        assert.equal(zone.side,side)
+        assert.equal(zone.region,region)
+      }
+    }
+    body.dispose?.()
+    sever.dispose()
+  })
+
+  test(species+' fatal cuts survive ragdoll, preserve missing limbs, and reset pooled geometry',()=>{
+    const {actor,scene,meshes,bones,sever,body}=make()
+    const original=meshes.map(o=>o.geometry)
+    for(const region of ['head','chest','waist'])for(const side of (region==='head'?[0]:[-1,0,1])){
+      actor.lost=4
+      sever.sever('legL',impulse,1,true)
+      const old=meshes[0].geometry.index.count
+      const effect=rupture({weapon:'scatter',killed:true,region,side})
+      sever.breakAt(effect)
+      const cap=actor.root.getObjectByName('Torn '+region)
+      assert.ok(cap?.geometry.index.count>0)
+      const baked=meshes[0].geometry
+      assert.ok(baked.index.count<old)
+      const p=baked.attributes.position
+      if(side){
+        let same=0,other=0
+        for(const i of baked.index.array){
+          const x=-side*p.getX(i)
+          if(x>.48)same++
+          if(x<-.48)other++
+        }
+        assert.equal(same,0)
+        assert.ok(other>0)
+      }else if(region==='waist'){
+        for(const i of baked.index.array)assert.ok(p.getY(i)<1.21)
+      }
+      sever.breakAt(effect)
+      assert.equal(meshes[0].geometry,baked)
+      assert.equal(detached(scene).length,0)
+      body.impact(bones.Chest.getWorldPosition(new Vector3()),impulse,1,true,'Chest')
+      for(let i=0;i<120;i++)body.update(1/60)
+      scene.updateMatrixWorld(true)
+      const pos=vertex(cap,0)
+      assert.ok(Number.isFinite(pos.length())&&pos.y<1)
+      sever.reset()
+      body.reset()
+      assert.ok(!actor.root.getObjectByName('Torn '+region))
+      meshes.forEach((o,i)=>assert.equal(o.geometry,original[i]))
+    }
+    sever.dispose()
   })
 }

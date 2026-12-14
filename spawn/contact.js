@@ -59,8 +59,9 @@ export function contact(e, p, yaw, pitch, time, melee, reach = 1.93) {
   if (melee) {
     const range = hypot(dx, dz)
     if (range > reach || ((e.leap || e.drop) && hypot(dx, aim, dz) > reach) || projection < .5 * hypot(dx, aim, dz)) return null
-    return { distance: range, point: { x: e.x, z: e.z,
-      y: e.y + (e.crawling ? .34 * e.scale : max(.48, min(1.49 * e.scale, dy + uy * range))) }, part: 0 }
+    const y = e.crawling ? .34 * e.scale : max(.48, min(1.49 * e.scale, dy + uy * range))
+    return { distance: range, point: { x: e.x, z: e.z, y: e.y + y }, part: 0,
+      zone: e.crawling || y > 1.02 * e.scale * crouch ? 'chest' : 'waist', side: 0 }
   }
   if (projection < -.04 || dx * dx + aim * aim + dz * dz - projection * projection > 2.65) return null
   const c = cos(e.yaw), s = sin(e.yaw), k = 1 / e.scale
@@ -68,7 +69,7 @@ export function contact(e, p, yaw, pitch, time, melee, reach = 1.93) {
   const vx = (ux * c - uz * s) * k, vy = uy * k, vz = (ux * s + uz * c) * k
   const t = e.crawling ? max(0, min(1, (time - e.crawlAt - .07) / .62)) : 0
   const prone = t * t * (3 - 2 * t)
-  let nearest = Infinity, part = 0
+  let nearest = Infinity, shape
   for (const z of zones) {
     if (z[0] > 0 && (e.severed & z[0])) continue
     const head = e.mutant && z[0] === -1
@@ -86,10 +87,15 @@ export function contact(e, p, yaw, pitch, time, melee, reach = 1.93) {
     const discriminant = dot * dot - ray * (x * x + y * y + z0 * z0 - 1)
     if (discriminant < 0 || dot >= 0) continue
     const distance = max(.04, (-dot - sqrt(discriminant)) / ray)
-    if (distance < nearest) { nearest = distance; part = z[0] }
+    if (distance < nearest) { nearest = distance; shape = z }
   }
   if (!Number.isFinite(nearest)) return null
-  return { distance: nearest, part, point: {
+  // Preserve the winning ellipsoid while the pose is known. Heights alone
+  // cannot distinguish a prone character's jacket from its waistband.
+  const part = shape[0], sideX = px + vx * nearest
+  const zone = part < 0 ? 'head' : part ? 'limb' : shape === zones[2] ? 'waist' : 'chest'
+  const side = part > 0 ? (part & 5 ? -1 : 1) : Math.abs(sideX) > .064 ? -Math.sign(sideX) : 0
+  return { distance: nearest, part, zone, side, point: {
     x: p.x + ux * nearest, y: p.y + uy * nearest, z: p.z + uz * nearest
   } }
 }

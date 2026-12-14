@@ -10,6 +10,7 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 const allowed = [
   /^public\/interface\/barlow-condensed-600\.woff2$/,
   /^spawn\/interface\/afterfall\.png$/,
+  /^spawn\/creatures\/weathering\.png$/,
   /^spawn\/allies\/responder\.glb$/,
   /^spawn\/arena\/town\.glb$/,
   /^spawn\/arms\/(?:free|shove|cradle|support|left|right|(?:pistol|knife|carbine|scatter|sword|sledge|ak|deagle)(?:-world)?)\.glb$/,

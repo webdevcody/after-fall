@@ -9,7 +9,7 @@ import { enemyStride, readEnemy, writeEnemy } from '../native/wire.js'
 import { mesh as traces } from '../native/traces.js'
 
 // Run the real adapter. Stub just the native entity and motion interfaces.
-async function adapter() {
+async function adapter(me = {}) {
   const { outputFiles } = await build({
     bundle: true, write: false, platform: 'neutral', format: 'iife', globalName: 'actors',
     entryPoints: [fileURLToPath(new URL('../native/infected.js', import.meta.url))],
@@ -34,6 +34,7 @@ async function adapter() {
   })
   const visible = new Set()
   const ctx = {
+    me,
     spawn(t) {
       t.at = { x: t.at[1], y: t.at[2], z: t.at[3] }
       t.rotation = { x: t.rotation[0], y: t.rotation[1], z: t.rotation[2] }
@@ -407,8 +408,8 @@ test('native runners change stride on the warning clock and an interrupted boss 
   clear()
 })
 
-test('all three cached native trace meshes are finite and respect their local boxes', () => {
-  for (const kind of [0,1,2]) {
+test('all five cached native trace meshes are finite and respect their local boxes', () => {
+  for (const kind of [0,1,2,3,4]) {
     let count=0
     traces({ vertex(...p) {
       assert.ok(p.every(x=>Number.isFinite(x) && Math.abs(x)<=.5))
@@ -417,6 +418,100 @@ test('all three cached native trace meshes are finite and respect their local bo
     assert.equal(count % 3, 0)
     assert.ok(count > 0 && count <= 600)
   }
+})
+
+test('two peers share the first contact region and a late peer sees no replay', async () => {
+  const peers = await Promise.all([adapter(), adapter(), adapter()])
+  for (const [hitWeapon, hitPart, hitZone, hitSide, mask] of [
+    ['ak',-1,'head',0,16], ['scatter',-1,'head',0,16],
+    ['scatter',-1,'chest',-1,33], ['scatter',0,'chest',1,34],
+    ['scatter',0,'waist',-1,97], ['scatter',0,'waist',1,98],
+    ['scatter',0,'chest',0,51], ['scatter',0,'waist',0,115],
+    ['pistol',0,'chest',0,0], ['scatter',4,'limb',-1,0]
+  ]) {
+    const enemy = { ...actor(1), hp: 46, hitCount: 1, severed: 2, generation: 8 }
+    const data = new Float32Array(enemyStride)
+    const send = (client, time) => {
+      writeEnemy(data, 0, enemy)
+      client.game.enemies = [Object.freeze(readEnemy(data, 0))]
+      client.game.state.time = time
+      client.show(client.game, .016)
+      return [...client.visible]
+    }
+    for (const c of peers.slice(0,2)) send(c, 3.8)
+    Object.assign(enemy, {
+      hitWeapon, hitPart, hitZone, hitSide, hitBy: 3, hitCount: 2, hitAt: 4,
+      hitX: 3, hitY: 1.31, hitZ: -4, hitTurn: 0, hp: 0, action: 'fall', actionAt: 4, deathAt: 4,
+      severed: hitPart === 4 ? 6 : 2, severedAt: 4
+    })
+    for (const c of peers.slice(0,2)) {
+      const [body, burst, mist, mark] = send(c, 4.01)
+      assert.equal(body.injury.fracture, mask)
+      assert.equal(body.injury.lost, enemy.severed)
+      assert.equal(burst.traces.kind, mask || hitPart === 4 ? 4 : 0)
+      assert.equal(mist.traces.kind, 3)
+      assert.equal(mark.traces.kind, 1)
+      if (hitSide) assert.equal(Math.sign(burst.at.x - enemy.hitX), -hitSide)
+      send(c, 4.03)
+      assert.equal(c.visible.size, 4)
+      assert.ok(c.visible.has(mist))
+      assert.ok(![...c.visible].some(t => t.injury?.piece))
+    }
+    const late = send(peers[2], 4.64)
+    assert.equal(late.length, 1)
+    assert.equal(late[0].injury.fracture, mask)
+    assert.match(late[0].motion, /^rest2?$/)
+    for (const peer of peers) peer.clear()
+  }
+})
+
+test('local motion and flashing preferences retain gameplay but suppress secondary debris', async () => {
+  for (const flashing of [false,true]) {
+    const {game,step,visible,clear} = await adapter({reduceFlashing:flashing})
+    game.state.reducedMotion = !flashing
+    const e = { ...actor(1), hp: 20, hitCount: 1 }
+    game.enemies = [e]
+    step()
+    Object.assign(e, { hp: 0, action: 'fall', hitCount: 2, hitAt: game.state.time,
+      hitPart: -1, hitWeapon: 'ak', hitX: 0, hitY: 1.6, hitZ: -4, severed: 2 })
+    step()
+    const [body, puff] = visible
+    assert.equal(body.injury.lost, 2)
+    assert.equal(body.injury.fracture, 0)
+    assert.equal(visible.size, 2)
+    const location = {...puff.at}
+    step(6)
+    assert.deepEqual(puff.at, location)
+    step(10)
+    assert.equal(visible.size, 1)
+    clear()
+  }
+})
+
+test('dense impacts share fixed budgets, freeze on solo pause and clear on restart', async () => {
+  const {game,step,visible,clear} = await adapter()
+  game.enemies=Array.from({length:30}, (_,i)=>({...actor(i+1),hp:1000,hitCount:0}))
+  step()
+  for (let n=1;n<=12;n++) {
+    for(const e of game.enemies) Object.assign(e, {
+      hitCount:n, hitAt:game.state.time, hitPart:-1, hitWeapon:'ak',
+      hitX:e.id, hitY:1.63, hitZ:-3, hitTurn:.28
+    })
+    step()
+    assert.equal(visible.size,30+8+8+16)
+  }
+  const cloud=[...visible].find(t=>t.traces?.kind===3)
+  const prior={...cloud.at}
+  game.state.mode='paused'
+  step(60)
+  assert.deepEqual(cloud.at, prior)
+  game.state.mode='playing'
+  step(32)
+  assert.equal(visible.size,30+16)
+  step(360)
+  assert.equal(visible.size,30)
+  clear()
+  assert.equal(visible.size,0)
 })
 
 test('solo pause and menu transitions cannot replay a one-shot event', async () => {

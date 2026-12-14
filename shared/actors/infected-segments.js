@@ -6,7 +6,7 @@ export const limbBits = { armL: 1, armR: 2, legL: 4, legR: 8 }
 const bits = [1, 2, 4, 8]
 const point = (a, i) => new Vector3().fromBufferAttribute(a, i)
 
-function capGeometry(g, joint, axis, edges) {
+export function capGeometry(g, joint, axis, edges) {
   const { position, skinWeight, skinIndex } = g.attributes
   const center = new Vector3()
   for (const [a, b] of edges) center.add(point(position, a)).add(point(position, b))

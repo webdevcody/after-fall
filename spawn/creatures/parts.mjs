@@ -65,4 +65,5 @@ export function parts(doc, source, append) {
   }
   doc.materials = materials
   doc.meshes[0].primitives = primitives
+  return { geometry: meshes[0].geometry, torso: body.groups.get(0) }
 }

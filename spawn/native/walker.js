@@ -12,6 +12,32 @@ fn keep(c: VertexOutput) -> bool {
   let lost = u32(injury_lost(c.thing));
   let piece = u32(injury_piece(c.thing));
   let style = u32(injury_style(c.thing));
+  let mask = u32(injury_fracture(c.thing));
+  if (mask != 0u && piece == 0u) {
+    if (slot == 0u) {
+      // This branch is cold for all live actors. A nearest, base-mip
+      // sample keeps each seam locked to the original animated skin.
+      let uv = clamp(c.uv, vec2f(.00049), vec2f(.99951));
+      let p = vec2f(uv.x, uv.y * .5 + select(0., .5, style == 8u));
+      let rgb = textureSampleLevel(afWear, nearestSampler, p, 0.).rgb;
+      let panel = u32(dot(step(vec3f(.5), rgb), vec3f(1.,2.,4.)));
+      if (panel == 1u) { return (mask & 16u) == 0u; }
+      if (panel == 2u) { return (mask & 35u) != 35u; }
+      if (panel >= 3u) {
+        let side = select(2u, 1u, (panel & 1u) != 0u);
+        let row = select(32u, 64u, panel >= 5u);
+        return (mask & (row | side)) != (row | side);
+      }
+    } else if (slot >= 9u && style != 8u) {
+      let row = select(32u, 16u, c.uv.x >= .5);
+      if ((mask & row) != 0u) { return false; }
+    } else if ((slot == 9u || slot == 10u || slot == 11u) && (mask & 33u) == 33u) {
+      return false;
+    } else if (slot >= 1u && slot <= 8u && (mask & 32u) != 0u) {
+      let side = 1u << ((slot - 1u) % 4u);
+      if ((mask & side) != 0u) { return false; }
+    }
+  }
   // Walker slots 9..15 hold workwear, 16 the leaper mantle. Mutants
   // retain their original growth surfaces at 9 and 10. A loose arm or leg
   // never gets a copy of the upper-body garment or headwear.
@@ -33,10 +59,11 @@ fn fragment(c: VertexOutput) -> Lit {
   if (style > 0u && style < 8u) {
     if (slot >= 9u) {
       // Edge scuff, fine weave and dark rain stains follow the panel UVs.
-      let grain = afNoise(c.uv * vec2f(4.8, 1.94));
-      let stains = afNoise(c.uv * vec2f(.28, .089) + vec2f(.062 * f32(style), .32));
+      let panelUV = vec2f(fract(c.uv.x * 2.), c.uv.y);
+      let grain = afNoise(panelUV * vec2f(4.8, 1.94));
+      let stains = afNoise(panelUV * vec2f(.28, .089) + vec2f(.062 * f32(style), .32));
       let mud = smoothstep(.53, .84, stains.r * .67 + grain.y * .33);
-      let pattern = .68 + .41 * grain.r + .16 * sin(c.uv.x * 1730.) * grain.b;
+      let pattern = .68 + .41 * grain.r + .16 * sin(panelUV.x * 1730.) * grain.b;
       cloth = mix(cloth, cloth * vec3f(.29, .09, .055), mud * .76) * pattern;
     } else if (slot <= 4u) {
       // Keep the worker's wrinkles, old bloodstains and face detail.
@@ -66,7 +93,7 @@ fn fragment(c: VertexOutput) -> Lit {
       let bounce = smoothstep(.024,.097,cloth.g + .18 * cloth.r);
       glow = cloth * vec3f(.31,.396,.438) * warning * (.21 + .79 * bounce);
     } else if (slot == 16u) {
-      let fibres = afNoise(c.uv * vec2f(2.9, 1.1));
+      let fibres = afNoise(vec2f(fract(c.uv.x * 2.), c.uv.y) * vec2f(2.9, 1.1));
       cloth *= .68 + .56 * fibres.g;
       glow = cloth * vec3f(.047, .099, .115) * (.48 + warning);
     }

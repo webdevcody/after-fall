@@ -7,41 +7,7 @@ const { min,max } = Math
 const blend=(x,y,f)=>x+(y-x)*f
 const names=['Worker','Linesman','Storm coat','Orderly','Fuel stop','Foreman','Respirator','Rail crew','Mantle']
 
-// Spawn paints model textures but does not multiply in COLOR_0. Preserve the
-// hand-dyed vertices by packing each cloth panel into the same small RGB map.
-// Padding and half-texel gutters stop adjacent hair and fabric from bleeding.
-function atlas(outfits,doc,append) {
-  const size=512,pad=3
-  const patches=outfits.flatMap(g=>g.userData.panels.map(({base,nx,ny})=>({
-    g,base,nx,ny,w:nx*2+1,h:ny*2+1
-  }))).sort((a,b)=>b.h-a.h||b.w-a.w)
-  const pixels=Buffer.alloc((size*3+1)*size)
-  let left=0,top=0,bottom=0
-  const curve=new Color()
-  for(const {g,base,nx,ny,w,h} of patches) {
-    if(left+w+2*pad>size){left=0;top=bottom}
-    bottom=max(bottom,top+h+2*pad)
-    if(bottom>size)throw Error('Cloth atlas overflow '+bottom)
-    const x=left+pad,y=top+pad
-    const {uv,color}=g.attributes
-    for(let i=base;i<base+(nx+1)*(ny+1);i++){
-      uv.setXY(i,(x+.5+(w-1)*uv.getX(i))/size,(y+.5+(h-1)*uv.getY(i))/size)
-    }
-    for(let j=-pad;j<h+pad;j++)for(let i=-pad;i<w+pad;i++){
-      const u=min(w-1,max(0,i))*.5,v=min(h-1,max(0,j))*.5
-      const col=min(nx-1,Math.floor(u)),row=min(ny-1,Math.floor(v))
-      const a=base+row*(nx+1)+col,b=a+nx+1
-      const channel=k=>blend(
-        blend(color.getComponent(a,k),color.getComponent(a+1,k),u-col),
-        blend(color.getComponent(b,k),color.getComponent(b+1,k),u-col),v-row)
-      curve.setRGB(channel(0),channel(1),channel(2)).convertLinearToSRGB()
-      const offset=(size*3+1)*(y+j)+1+3*(x+i)
-      pixels[offset]=Math.round(curve.r*255)
-      pixels[offset+1]=Math.round(curve.g*255)
-      pixels[offset+2]=Math.round(curve.b*255)
-    }
-    left+=w+2*pad
-  }
+export function rgbPNG(width,height,pixels) {
   function chunk(name,bytes) {
     const packet=Buffer.alloc(12+bytes.length)
     packet.writeUInt32BE(bytes.length,0)
@@ -51,12 +17,62 @@ function atlas(outfits,doc,append) {
     return packet
   }
   const header=Buffer.alloc(13)
-  header.writeUInt32BE(size,0)
-  header.writeUInt32BE(size,4)
+  header.writeUInt32BE(width,0)
+  header.writeUInt32BE(height,4)
   header[8]=8
   header[9]=2
-  const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
     chunk('IHDR',header),chunk('IDAT',deflateSync(pixels,{level:9})),chunk('IEND',Buffer.alloc(0))])
+}
+
+// Spawn paints model textures but does not multiply in COLOR_0. Preserve the
+// hand-dyed vertices by packing each cloth panel into the same small RGB map.
+// Padding and half-texel gutters stop adjacent hair and fabric from bleeding.
+function atlas(outfits,doc,append) {
+  // Reserve the right half for headwear. The GPU can hide a hat with its
+  // owner without a second skinned primitive for every clothing style.
+  const size=512,width=size*2,pad=3
+  const rig=doc.skins[0].joints.map(i=>doc.nodes[i].name)
+  function headwear(g,base,count) {
+    const {skinIndex,skinWeight}=g.attributes
+    let weight=0
+    for(let i=base;i<base+count;i++)for(let j=0;j<4;j++){
+      const joint=rig[skinIndex.getComponent(i,j)]
+      if(joint==='Head'||joint==='Jaw'||joint==='Neck')weight+=skinWeight.getComponent(i,j)
+    }
+    return weight > count*.5
+  }
+  const patches=outfits.flatMap(g=>g.userData.panels.map(({base,nx,ny})=>({
+    g,base,nx,ny,w:nx*2+1,h:ny*2+1
+  }))).sort((a,b)=>b.h-a.h||b.w-a.w)
+  const pixels=Buffer.alloc((width*3+1)*size)
+  let left=0,top=0,bottom=0
+  const curve=new Color()
+  for(const {g,base,nx,ny,w,h} of patches) {
+    if(left+w+2*pad>size){left=0;top=bottom}
+    bottom=max(bottom,top+h+2*pad)
+    if(bottom>size)throw Error('Cloth atlas overflow '+bottom)
+    const x=left+pad+(headwear(g,base,(nx+1)*(ny+1))?size:0),y=top+pad
+    const {uv,color}=g.attributes
+    for(let i=base;i<base+(nx+1)*(ny+1);i++){
+      uv.setXY(i,(x+.5+(w-1)*uv.getX(i))/width,(y+.5+(h-1)*uv.getY(i))/size)
+    }
+    for(let j=-pad;j<h+pad;j++)for(let i=-pad;i<w+pad;i++){
+      const u=min(w-1,max(0,i))*.5,v=min(h-1,max(0,j))*.5
+      const col=min(nx-1,Math.floor(u)),row=min(ny-1,Math.floor(v))
+      const a=base+row*(nx+1)+col,b=a+nx+1
+      const channel=k=>blend(
+        blend(color.getComponent(a,k),color.getComponent(a+1,k),u-col),
+        blend(color.getComponent(b,k),color.getComponent(b+1,k),u-col),v-row)
+      curve.setRGB(channel(0),channel(1),channel(2)).convertLinearToSRGB()
+      const offset=(width*3+1)*(y+j)+1+3*(x+i)
+      pixels[offset]=Math.round(curve.r*255)
+      pixels[offset+1]=Math.round(curve.g*255)
+      pixels[offset+2]=Math.round(curve.b*255)
+    }
+    left+=w+2*pad
+  }
+  const png=rgbPNG(width,size,pixels)
   append(png,'SCALAR',1)
   const {bufferView}=doc.accessors.pop()
   const source=doc.images.push({mimeType:'image/png',bufferView})-1

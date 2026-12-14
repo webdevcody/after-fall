@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {fragments} from './fragments.js'
 
 // Make a broken wet edge and scattered droplets once. Transparent pixels retain
 // the neighbouring colour, so minification never leaves a pale outline.
@@ -100,12 +101,14 @@ function patches(parent, count, material, segments, height, shadow) {
 // A short cloud of fine droplets bridges the wet marks and the larger 3D
 // drops. Flight and dissipation are evaluated on the GPU, including pause.
 function aerosol(parent) {
-  const capacity=240
+  const capacity=400
   const geometry=new T.BufferGeometry()
   const position=new T.BufferAttribute(new Float32Array(capacity*3),3)
   const drift=new T.BufferAttribute(new Float32Array(capacity*4),4)
   geometry.setAttribute('position',position)
   geometry.setAttribute('drift',drift)
+  const bloom=new T.BufferAttribute(new Float32Array(capacity),1)
+  geometry.setAttribute('bloom',bloom)
   const clock={value:0}
   const cloud=new T.Points(geometry,new T.ShaderMaterial({
     uniforms:{clock},
@@ -113,22 +116,27 @@ function aerosol(parent) {
     vertexShader:`
       uniform float clock;
       attribute vec4 drift;
+      attribute float bloom;
       varying vec2 fade;
       void main(){
         float t=clock-drift.w;
-        if(drift.w<.001 || t>.24) {
+        if(drift.w<.001 || t>.49) {
           gl_Position=vec4(-2.,-2.,0.,1.);
           gl_PointSize=1.;
           fade=vec2(0.);
           return;
         }
         float soft=step(.63,fract(float(gl_VertexID)*.61803399));
-        float f=t/mix(.24,.18,soft);
+        float f=t/mix(.32,.37,soft);
+        // A brief compact bloom gives way to finer suspended particles.
+        if(bloom>0.) f=t/(bloom>1.? .21 : .49);
         vec3 pos=position+drift.xyz*t*(1.-t);
         pos.y-=t*t*mix(3.62,.42,soft);
         vec4 p=modelViewMatrix*vec4(pos,1.);
         gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp((mix(7.,62.,soft)+f*soft*41.)/max(-p.z,.15),1.,96.);
+        float diameter=mix(11.,112.,soft)+f*soft*92.;
+        if(bloom>0.) diameter=bloom>1.? 130.+f*95. : diameter*.73;
+        gl_PointSize=clamp(diameter/max(-p.z,.15),1.,96.);
         fade=vec2(soft,(1.-smoothstep(.04,1.,f))*step(.001,drift.w)*smoothstep(.075,.4,-p.z));
       }
     `,
@@ -137,7 +145,7 @@ function aerosol(parent) {
       void main(){
         vec2 p=gl_PointCoord-.5;
         float a=(1.-smoothstep(.01,.25,dot(p,p)))*fade.y;
-        gl_FragColor=vec4(vec3(.129,.003,.004),a*mix(.93,.19,fade.x));
+        gl_FragColor=vec4(vec3(.27,.004,.006),a*mix(.97,.235,fade.x));
       }
     `
   }))
@@ -146,19 +154,30 @@ function aerosol(parent) {
   parent.add(cloud)
   let slot=0, stop=0
   return {
-    burst(at,path,count) {
+    burst(at,path,count,power=1,zone) {
       if(!clock.value) clock.value=.001
-      stop=clock.value+.24
+      stop=Math.max(stop,clock.value+(zone==='head'?.49:.37))
       cloud.visible=true
       for(let i=0;i<count;i++) {
         const j=slot++%capacity
-        const a=Math.random()*6.28,r=.18+Math.random()**2*2.06,back=Math.random()*1.35+.15
-        const spread=r*Math.sin(a)
+        const a=Math.random()*6.28,r=(.29+Math.random()**1.45*3.22)*power,back=Math.random()*1.35+.15
+        const head=zone==='head',wide=zone==='chest'||zone==='waist'
+        const core=head&&i<count*.18
+        const spread=r*Math.sin(a)*(head?(core?.45:.76):wide?1.54:1)
+        let rise=.3+r*Math.cos(a)
+        if(head){
+          // A drifting trail between the source and the faster high spray
+          // remains readable as the first-person flash fades.
+          const speed=i%3===0?.34:1
+          rise=core?rise*.48:(Math.abs(rise)*1.15+power*(.48+Math.random()*2))*speed
+        }
+        if(wide)rise*=zone==='waist'?.54:.74
+        bloom.setX(j,head?(core?2:1):0)
         position.setXYZ(j,at.x,at.y,at.z)
-        drift.setXYZW(j,spread*path.z-path.x*back,.3+r*Math.cos(a)-path.y*back,
+        drift.setXYZW(j,spread*path.z-path.x*back,rise-path.y*back,
           -spread*path.x-path.z*back,clock.value)
       }
-      position.needsUpdate=drift.needsUpdate=true
+      bloom.needsUpdate=position.needsUpdate=drift.needsUpdate=true
     },
     update(dt) {
       clock.value+=dt
@@ -203,9 +222,14 @@ export function createImpacts(parent, level, eye, slots) {
   function pool(x,z,size) {
     mark(slot++%marks,x,z,Math.random()*6.28,size,size*(.6+.4*Math.random()))
   }
-  function burst(point, path, lethal, critical) {
+  const chunks=fragments(parent,level,eye,(position,v,size)=>{
+    pool(position.x,position.z,2.5*size)
+    mist.burst(position,v,5,.39)
+  })
+  function burst(point, path, lethal, critical, impact, across) {
     const count = (lethal ? 18 : 13) + (critical ? 3 : 0)
-    mist.burst(point,path,count*3)
+    mist.burst(point,path,impact?.mist??count*3,impact?.power??1,impact?.zone)
+    if(impact)chunks.burst(point,path,impact,across)
     for(let i=0; i<count; i++) {
       const p = particles[next++%capacity]
       const outward = .22 + Math.random()*1.37
@@ -222,6 +246,7 @@ export function createImpacts(parent, level, eye, slots) {
     pool(point.x-.07*path.x, point.z-.07*path.z, lethal ? .64 : .42)
   }
   function update(dt) {
+    chunks.update(dt)
     mist.update(dt)
     mark.update(dt)
     if(!active) return

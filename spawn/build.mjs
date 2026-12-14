@@ -22,7 +22,7 @@ const portable = new Set([
   'spawn/run.js', 'spawn/seat.js', 'spawn/contact.js',
   'shared/campaign.js', 'shared/navigation.js', 'shared/director.js', 'shared/pursuit.js',
   'shared/motion.js', 'shared/hand-motion.js', 'shared/combat.js', 'shared/threats.js',
-  'shared/hud.js', 'shared/cues.js', 'shared/leaper.js', 'shared/reload-motion.js'
+  'shared/rupture.js', 'shared/hud.js', 'shared/cues.js', 'shared/leaper.js', 'shared/reload-motion.js'
 ])
 async function bundle(entry) {
   const result = await build({
@@ -58,7 +58,7 @@ export async function plan() {
   for (const [name, path] of sources) {
     let body = (await text(path))
       .replace(/(['"])\.\.\/(?:arms\/)?(pose|infected-pose|ui|run)\.js\1/g, "'./$2.js'")
-      .replace(/(['"])(?:\.\.\/){1,2}shared\/(knife-motion|hold-motion|reload-motion|lighting|trauma|cues|case-marks|threats|leaper|hud)\.js\1/g,
+      .replace(/(['"])(?:\.\.\/){1,2}shared\/(knife-motion|hold-motion|reload-motion|lighting|trauma|cues|case-marks|threats|leaper|rupture|hud)\.js\1/g,
         (_, quote, module) => {
           const filename = module + '.js'
           if (module !== 'hud') sources.set(filename, 'shared/' + filename)

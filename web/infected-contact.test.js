@@ -55,3 +55,42 @@ test('each new ranged pickup is usable in slot one, emits a single hit and prese
     }
   }
 })
+
+test('overlapping samples break one actor once at the primary contact, regardless of head bonus', async () => {
+  for (const [x,y,zone,side] of [[0,1.39,'chest',0],[.12,1.07,'waist',-1],[-.12,1.07,'waist',1]]) {
+    const {group,ctx,events,roots}=await encounter([[0,-2.6,'zombie']])
+    try {
+      roots()[0].rotation.set(0,0,0)
+      roots()[0].updateMatrixWorld(true)
+      ctx.camera.lookAt(x,y,-2.6)
+      group.attack('scatter')
+      group.attack('scatter')
+      const hits=events.filter(e=>e.name==='hit')
+      assert.equal(hits.length,1)
+      assert.equal(hits[0].impact.zone,zone)
+      assert.equal(hits[0].impact.side,side)
+      assert.equal(events.filter(e=>e.name==='kill').length,1)
+    } finally {
+      group.dispose()
+    }
+  }
+})
+
+test('ordinary survivor impact leaves the same area hittable', async () => {
+  const {group,ctx,events,roots}=await encounter([[0,-3,'zombie']])
+  try {
+    roots()[0].rotation.set(0,0,0)
+    roots()[0].updateMatrixWorld(true)
+    ctx.camera.lookAt(0,1.12,-3)
+    group.attack('ak')
+    const first=events.find(e=>e.name==='hit')
+    assert.equal(first.killed,false)
+    assert.equal(first.impact.mask,0)
+    assert.ok(first.impact.pieces>0 && first.impact.mist>0)
+    group.attack('ak')
+    assert.equal(events.filter(e=>e.name==='hit').length,2)
+    assert.equal(group.remaining(),0)
+  } finally {
+    group.dispose()
+  }
+})
