@@ -1,3 +1,4 @@
+import {lampStrength} from '../../shared/lighting.js'
 import { placeLights } from './townLight.js'
 
 // The native model and collision map are both emitted from createTown.
@@ -57,8 +58,7 @@ export function town(game, layout) {
   const t = game ? game.state.time : 0
   for (const { thing, lamp } of fixtures) {
     if (lamp.mode === 'steady') continue
-    const strength = me.reduceFlashing ? 1 : lamp.mode === 'beacon' ? .2 + .8 * (.5 + .5 * Math.sin(t * 3.8)) ** 3 :
-      Math.sin(t * 3.48) + Math.cos(t * 7.9) > 1.51 ? .13 + .62 * Math.max(0, Math.sin(t * 71)) : 1
+    const strength = lampStrength(lamp.mode, t, me.reduceFlashing)
     thing['light/lamp'].intensity = lamp.power * strength
   }
 }

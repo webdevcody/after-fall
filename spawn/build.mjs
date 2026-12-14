@@ -25,7 +25,8 @@ export async function plan() {
     sources.set(name, 'spawn/native/' + name)
   }
   sources.set('pose.js', 'spawn/arms/pose.js')
-  sources.set('knife-motion.js', 'knife-motion.js')
+  sources.set('knife-motion.js', 'shared/knife-motion.js')
+  sources.set('lighting.js', 'shared/lighting.js')
   sources.set('infected-pose.js', 'spawn/infected-pose.js')
   sources.set('ui.js', 'spawn/ui.js')
   const files = new Map()
@@ -34,7 +35,7 @@ export async function plan() {
   for (const [name, path] of sources) {
     let body = (await text(path))
       .replace(/(['"])\.\.\/(?:arms\/)?(pose|infected-pose|ui|run)\.js\1/g, "'./$2.js'")
-      .replace(/(['"])\.\.\/\.\.\/knife-motion\.js\1/g, "'./knife-motion.js'")
+      .replace(/(['"])\.\.\/\.\.\/shared\/(knife-motion|lighting)\.js\1/g, "'./$2.js'")
     for (const [, assetPath] of body.matchAll(/@asset:([a-zA-Z0-9_./-]+)/g)) {
       if (!assets.has(assetPath)) assets.set(assetPath, await media(assetPath))
     }
@@ -50,8 +51,8 @@ export async function plan() {
     absWorkingDir: root, entryPoints: ['spawn/run.js'], write: false, bundle: true, treeShaking: true,
     platform: 'neutral', format: 'esm', target: 'es2022', metafile: true, logLevel: 'silent'
   })
-  const allowed = ['spawn/run.js', 'spawn/contact.js', 'campaign.js', 'navigation.js', 'director.js', 'pursuit.js',
-    'motion.js', 'hand-motion.js']
+  const allowed = ['spawn/run.js', 'spawn/contact.js', 'shared/campaign.js', 'shared/navigation.js', 'shared/director.js', 'shared/pursuit.js',
+    'shared/motion.js', 'shared/hand-motion.js']
   for (const path of Object.keys(result.metafile.inputs)) {
     if (!allowed.includes(path)) throw new SpawnError('Unreviewed module in native gameplay bundle.')
     await projectFile(path)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {after,test} from 'node:test'
-import {playerState} from '../campaign.js'
+import {playerState} from '../shared/campaign.js'
 import {hud} from './ui.js'
 
 const created=[]

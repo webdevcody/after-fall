@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {encounter} from './test-support/encounter.js'
-import {pursuit} from './pursuit.js'
+import {pursuit} from '../shared/pursuit.js'
 import {livingLimit,slotLimit} from './infected-pool.js'
 
 test('spawns are synchronous, bounded and clear of walls, players and each other',async()=>{

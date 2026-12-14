@@ -5,8 +5,8 @@ import { AnimationMixer, Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createSeverance, pieceLimit } from './severance.js'
-import { createBodyPhysics } from './body-physics.js'
-import { limbBits, splitInfected } from './infected-segments.js'
+import { createBodyPhysics } from '../shared/actors/body-physics.js'
+import { limbBits, splitInfected } from '../shared/actors/infected-segments.js'
 
 const loader = new GLTFLoader().register(() => ({ name: 'SkipImages', loadTexture: async () => null }))
 const level = { height: () => 0, walls: [[-2, -1.7, 2, -1.45, 1.5]], bounds: [-5, -5, 5, 5] }
@@ -14,7 +14,7 @@ const impulse = new Vector3(.25, -.035, -1).normalize()
 const detached = scene => scene.children.filter(c => c.name.startsWith('Detached '))
 
 async function fixture(name) {
-  const bytes = readFileSync(new URL('./public/creatures/' + name + '.glb', import.meta.url))
+  const bytes = readFileSync(new URL('../public/creatures/' + name + '.glb', import.meta.url))
   const model = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
   return (scene = new Group()) => {
     const root = new Group(), bones = {}, meshes = []

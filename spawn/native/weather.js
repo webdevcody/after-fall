@@ -1,3 +1,4 @@
+import {iris as exposure,lens as optics,beam,duskTime} from '../../shared/lighting.js'
 // The flashlight is a single shadow-casting lamp. Its transform and the
 // suspended moisture in the shader use the very same lagged direction.
 export const schema = 'bool'
@@ -61,8 +62,8 @@ function meter(layout, position, rotation, dt, instant) {
   }
   const ambient = .0121 - .0028 * weatherData[21]
   const light = ambient + .0029 * brightness + .055 * weatherData[1] + min(.014, .0018 * fixtures)
-  const goal = min(1.58, max(.62, (.024 / light) ** .45))
-  const rate = goal < iris ? 6 : 1.75
+  const goal = min(exposure.max, max(exposure.min, (exposure.middle / light) ** exposure.power))
+  const rate = goal < iris ? exposure.close : exposure.open
   iris = instant ? goal : iris + (goal - iris) * (1 - exp(-dt * rate))
   return iris
 }
@@ -84,7 +85,7 @@ export function weather(game, layout, dt) {
     torch = spawn({
       weather: true, at: [1, 0, 0, 0], rotation: [0, 0, 0], passable: true,
       color: [.949, .029, 248],
-      'light/lamp': { intensity: 0, range: 28, angle: .684, castShadow: true }
+      'light/lamp': { intensity: 0, range: beam.range, angle: 2 * beam.halfAngle, castShadow: true }
     })
   }
   if (!torch || game.state.mode === 'paused') return
@@ -92,23 +93,23 @@ export function weather(game, layout, dt) {
   const t = s.time, step = max(0, min(dt, .1))
   const moving = me.reduceMotion ? 0 : s.moving ? (s.running ? 1 : .54) : .11
   const cadence = s.running ? 11.6 : 7.5
-  const bias = s.aiming ? .22 : 1
-  const targetPitch = r.x + bias * (-.059 + moving * .019 * sin(t * cadence))
-  const targetYaw = r.y + bias * (-.046 + moving * .023 * cos(t * cadence * .5))
+  const bias = s.aiming ? beam.aim : 1
+  const targetPitch = r.x + bias * (beam.pitch + moving * .019 * sin(t * cadence))
+  const targetYaw = r.y + bias * (-beam.yaw + moving * .023 * cos(t * cadence * .5))
   const turn = atan2(sin(targetYaw - yaw), cos(targetYaw - yaw))
-  const follow = me.reduceMotion ? 1 : 1 - exp(-step * (s.aiming ? 22 : 13))
+  const follow = me.reduceMotion ? 1 : 1 - exp(-step * (s.aiming ? 22 : beam.follow))
   const lagPitch = (targetPitch - pitch) * (1 - follow)
   const lagYaw = turn * (1 - follow)
-  const lag = min(1, .24 / max(.0001, Math.hypot(lagPitch, lagYaw)))
+  const lag = min(1, beam.lag / max(.0001, Math.hypot(lagPitch, lagYaw)))
   pitch = targetPitch - lagPitch * lag
   yaw += turn - lagYaw * lag
   const on = s.mode === 'playing' && s.flashlight
   brightness += ((on ? 1 : 0) - brightness) * (1 - exp(-step * 34))
   if (!on && brightness < .002) brightness = 0
   const x = -sin(yaw) * cos(pitch), y = sin(pitch), z = -cos(yaw) * cos(pitch)
-  const lx = p.x + .108 * cos(r.y)
-  const ly = p.y - .09
-  const lz = p.z - .108 * sin(r.y)
+  const lx = p.x + beam.x * cos(r.y)
+  const ly = p.y + beam.y
+  const lz = p.z - beam.x * sin(r.y)
   torch.at = [1, lx, ly, lz]
   torch.rotation = [pitch, yaw, 0]
   torch['light/lamp'].intensity = 116 * brightness
@@ -143,7 +144,7 @@ export function weather(game, layout, dt) {
   if (!me.reduceMotion) grainTime = (grainTime + 37.19) % 700
   weatherData[20] = grainTime
   // Match the 155-second descent into night used by the standalone level.
-  weatherData[21] = min(1, max(0, t / 155))
+  weatherData[21] = min(1, max(0, t / duskTime))
   weatherData[22] = roll
   weatherData[23] = meter(layout, p, r, step, lastMode !== s.mode)
   lastYaw = r.y
@@ -310,14 +311,14 @@ fn afContact(uv: vec2f, delta: vec2f, z: f32) -> f32 {
 }
 fn post(c: vec3f, uv: vec2f) -> vec3f {
   let offset = uv - .5;
-  let radius = offset * vec2f(2., 1.55);
+  let radius = offset * vec2f(2., ${optics.radiusY});
   let rr = dot(radius, radius);
   let strength = weatherFrame.shutter.w;
-  let lens = .5 + offset * (1. + strength * (.096 * rr - .131));
-  let split = strength * offset * rr * .0037;
+  let lens = .5 + offset * (1. + strength * (${optics.barrel} * rr - ${optics.inset}));
+  let split = strength * offset * rr * ${optics.split};
   let resolution = vec2f(camera.resolution);
   let angular = weatherFrame.shutter.xyz * vec3f(resolution.y / max(1., resolution.x), 1., 1.);
-  let velocity = angular * min(1., .041 / max(.0001, length(angular)));
+  let velocity = angular * min(1., ${optics.trail} / max(.0001, length(angular)));
   let trail = velocity.xy + velocity.z * vec2f(-offset.y, offset.x);
   let raw = scene(lens).rgb;
   var col = vec3f(scene(lens + split).r, raw.g, scene(lens - split).b);
@@ -349,8 +350,8 @@ fn post(c: vec3f, uv: vec2f) -> vec3f {
   let pixel = uv * resolution;
   let grain = afNoise((floor(pixel)+weatherFrame.sensor.x) / 128.).r -
     afNoise((floor(pixel.yx)-weatherFrame.sensor.x - 72.) / 128.).g;
-  let negative = film * 1.067 - .015 + grain * (.031 - .014 * dot(film, weights));
-  let vignette = (1. - smoothstep(.99, 1.36, rr)) * (1. - .32 * rr);
+  let negative = film * ${optics.contrast} - ${optics.black} + grain * (${optics.grain} - ${optics.attenuation} * dot(film, weights));
+  let vignette = (1. - smoothstep(${optics.knee}, ${optics.edge}, rr)) * (1. - ${optics.falloff} * rr);
   let optical = mix(1., vignette, strength) * (1. - weatherFrame.view.z);
   return pow(max(negative * optical, vec3f(0.)), vec3f(2.2));
 }

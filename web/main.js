@@ -1,10 +1,12 @@
+import {duskTime} from '../shared/lighting.js'
+import {records,keepRecords} from './records.js'
 import * as T from 'three'
 import {atmosphere} from './atmosphere.js'
 import {controls} from './controls.js'
-import {playerState,playerActions,records,keepRecords} from './campaign.js'
-import {director,pointsForKill,spawnPicker,waveAt,waveBonus} from './director.js'
-import {move,visible} from './navigation.js'
-import {createTown} from './town.js'
+import {playerState,playerActions} from '../shared/campaign.js'
+import {director,pointsForKill,spawnPicker,waveAt,waveBonus} from '../shared/director.js'
+import {move,visible} from '../shared/navigation.js'
+import {createTown} from '../shared/arena/town.js'
 import {createPickups,supplies} from './routes.js'
 import {createInterface} from './interface.js'
 import {createSurvivors} from './survivors.js'
@@ -199,7 +201,7 @@ function frame(now=0){
     tickWaves()
     ctx.survivors.update(dt,state.time)
     if(state.mode==='playing'){
-      state.progress=Math.min(1,state.time/155)
+      state.progress=Math.min(1,state.time/duskTime)
       const result=supplies(ctx,actions,ctx.pickups)
       if(result)notify(result)
       ctx.viewmodel.update(dt,state.time)

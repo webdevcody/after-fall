@@ -1,4 +1,4 @@
-import { crawlDriver } from '../../crawl.js'
+import { crawlDriver } from '../../shared/actors/crawl.js'
 
 // Record the same pose controller used by live enemies. Every clip starts
 // with a posed rig, including the falling transition from a walking stride.

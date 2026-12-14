@@ -1,4 +1,4 @@
-import {carriage,collapse,focusPitch} from './motion.js'
+import {carriage,collapse,focusPitch} from '../shared/motion.js'
 import * as T from 'three'
 
 export function controls(ctx){

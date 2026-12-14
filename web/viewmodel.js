@@ -1,8 +1,8 @@
 import * as T from 'three'
-import { inventoryMaterials, glove, sleeve, sidearm, blade, surveyDial, seededRandom } from './firstperson-models.js'
-import { arenaModel } from './arena-models.js'
-import { handMotion } from './hand-motion.js'
-import { knifePose } from './knife-motion.js'
+import { inventoryMaterials, glove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
+import { arenaModel } from '../shared/models/arena-models.js'
+import { handMotion } from '../shared/hand-motion.js'
+import { knifePose } from '../shared/knife-motion.js'
 
 const { sin, cos, exp, PI } = Math
 const { clamp, lerp, damp, smoothstep } = T.MathUtils

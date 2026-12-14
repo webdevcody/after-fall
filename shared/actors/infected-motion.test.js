@@ -10,7 +10,7 @@ import {advanceWalk,impactPhase,motionDriver} from './infected-motion.js'
 // Texture decoding is the only browser feature these tests do not need.
 const loader=new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:()=>Promise.resolve(null)}))
 async function rig(kind) {
-  const b=readFileSync(new URL('./public/creatures/'+kind+'.glb',import.meta.url))
+  const b=readFileSync(new URL('../../public/creatures/'+kind+'.glb',import.meta.url))
   const model=await loader.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'')
   return (id,height=()=>0)=>{
     const root=new Group(),bones={},mutant=kind==='mutant',scale=mutant ? 1.116 : 1

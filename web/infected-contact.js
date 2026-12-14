@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {limbBits} from './infected-segments.js'
+import {limbBits} from '../shared/actors/infected-segments.js'
 
 const {hypot,max,min}=Math
 const {clamp}=T.MathUtils

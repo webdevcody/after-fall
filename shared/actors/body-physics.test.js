@@ -11,7 +11,7 @@ const loader=new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:async
 const V=Vector3
 const flat={height:()=>0,bounds:[-6,-6,6,6]}
 async function fixture(kind) {
-  const bytes=readFileSync(new URL('./public/creatures/'+kind+'.glb',import.meta.url))
+  const bytes=readFileSync(new URL('../../public/creatures/'+kind+'.glb',import.meta.url))
   const model=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')
   return (level=flat,clip='idle',phase=.14)=>{
     const root=new Group(),bones={}

@@ -42,7 +42,29 @@ When grabbed, press **Space once** to push the infected away. The same press can
 - A walker scores 100 points and a mutant scores 175. Critical hits that finish an enemy add 50 and knife eliminations add 75. Surviving a wave adds 250 times the completed wave number.
 - When a run ends, your best score and highest wave are stored in this browser. If browser storage is blocked, they last for the current tab. **Try again** starts fresh.
 
-## Test and deploy
+## Repository layout
+
+| Location | Responsibility |
+| --- | --- |
+| [web/](web/) | Standalone Three.js runtime, controls, UI, sound and GLSL effects. The root `index.html` starts this target. |
+| [shared/](shared/) | Wave, scoring and movement rules, camera response, pose curves, light and lens settings. Procedural source assets under `arena/`, `models/` and `actors/` also drive the native exporters. |
+| [public/](public/) | Original textured character rigs, surfaces, typography and notices. The web build serves these directly. |
+| [spawn/](spawn/) | Native room logic, WGSL rendering, platform bindings, editor tooling and the platform-ready models and sounds. See the [native authoring guide](spawn/README.md). |
+| [tools/](tools/) | Offline packaging for a static host. |
+
+Use `npm test` for both targets, `npm run test:web` for the browser and shared code, or `npm run test:spawn` for the native implementation. Gameplay timing lives in one place. The renderers use the same lens profile and lamp timing, with separate GPU code for WebGL and WebGPU. Changing a procedural model requires refreshing its native export. A web build never runs the editor or uploads files.
+
+## Deploy on your own domain
+
+Run `npm ci` and `npm run build`. For a Git-connected static host, select the repository root, use Node.js 22 or later and publish **dist/**. For manual deployment, run `npm run package:web`. It builds the same static site, then writes a content-addressed ZIP beside the checkout. To choose a new filename, run `npm run package:web -- ../hollow-creek.zip`. Extract the ZIP so `index.html` sits directly inside the hosted folder.
+
+Both `https://example.com/` and `https://example.com/games/afterfall/` work. Keep the trailing slash on directory URLs. Configure a normal directory redirect from `/games/afterfall` to `/games/afterfall/` if the host omits one. Asset requests use relative paths. No special SPA fallback or rewrite to the domain root is needed.
+
+Serve over HTTPS and return correct media types for JavaScript, CSS, WOFF2, MP3 and GLB. If you enforce a strict content security policy, permit same-origin requests, inline styles used by the HUD and loading screen, and `blob:` and `data:` image sources for embedded model textures and the favicon. Cache hashed files in `assets/` long-term and revalidate `index.html` and unversioned models and textures on releases.
+
+Only upload the contents of `dist/`. Keep source, editor tools and private credentials off the host. Scores and preferences use browser storage per origin, so two paths on the same hostname, scheme and port share them.
+
+## Local preview
 
 ```sh
 npm test
@@ -60,4 +82,4 @@ The arena is assembled procedurally with Three.js. A coarse light volume estimat
 
 The infected worker base model was generated with [Tripo Studio](https://www.tripo3d.ai/). The rig, animations and mutant adaptation were created locally in Blender. The GLBs retain the original AI content metadata. Walk cycles follow distance traveled, with terrain-aware feet, per-actor variations and physical reactions to impacts.
 
-See the [asset and third-party notices](public/THIRD-PARTY.txt), [audio sources](audio/SOURCES.md) and [font license](public/interface/OFL.txt) for individual credits and terms.
+See the [asset and third-party notices](public/THIRD-PARTY.txt), [audio sources](web/audio/SOURCES.md) and [font license](public/interface/OFL.txt) for individual credits and terms.

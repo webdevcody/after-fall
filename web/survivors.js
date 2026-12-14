@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {infectedPool,livingLimit,slotLimit} from './infected-pool.js'
 import {resolveContacts} from './infected-contact.js'
-import {limbBits} from './infected-segments.js'
+import {limbBits} from '../shared/actors/infected-segments.js'
 import {createImpacts} from './impacts.js'
-import {pursuit} from './pursuit.js'
-import {advanceWalk,impactPhase} from './infected-motion.js'
+import {pursuit} from '../shared/pursuit.js'
+import {advanceWalk,impactPhase} from '../shared/actors/infected-motion.js'
 
 const {hypot,sin,cos,atan2,min,max}=Math
 const {clamp,damp,smoothstep}=T.MathUtils

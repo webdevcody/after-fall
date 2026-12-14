@@ -3,9 +3,9 @@
 import * as T from 'three'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
 import {mergeGeometries, mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
-import {createViewmodel} from '../../viewmodel.js'
-import {createPickupModel} from '../../arena-models.js'
-import {playerState,equipment} from '../../campaign.js'
+import {createViewmodel} from '../../web/viewmodel.js'
+import {createPickupModel} from '../../shared/models/arena-models.js'
+import {playerState,equipment} from '../../shared/campaign.js'
 
 // The procedural source tiles have linear samples. GLB color textures are
 // sRGB. Pack roughness into G with white B so the metal factor is preserved.

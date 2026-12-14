@@ -1,6 +1,6 @@
 import * as T from 'three'
-import {createPickupModel} from './arena-models.js'
-import {equipment,pickupCooldown} from './campaign.js'
+import {createPickupModel} from '../shared/models/arena-models.js'
+import {equipment,pickupCooldown} from '../shared/campaign.js'
 
 const pickupColor={health:0xff5f53,ammo:0xd2dfaf,scatter:0xffac34,carbine:0x52def1}
 const labels={health:'Medical kit',ammo:'Ammo',scatter:'Scattergun',carbine:'Carbine'}

@@ -1,5 +1,5 @@
 import './interface.css'
-import {equipment} from './campaign.js'
+import {equipment} from '../shared/campaign.js'
 
 const icons = {
   headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2Zm18 0a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z',
