@@ -143,6 +143,42 @@ test('leaper proxies select the mantle, rooftop takes, shove, then an ordinary r
   clear()
 })
 
+test('leaper preselected loops retain their clocks through packet boundaries and late joins', async () => {
+  const {show,visible,clear}=await adapter()
+  for(const fps of [15,24,30,45,60,120]){
+    for(const [action,duration,next,clip,seconds] of [
+      ['climb',2.5,'watch','watch',2.35],['pounce',1.74,'pin','pin',1.15],
+      ['land',1.18,'idle','idle2',5.8],['shove',.97,'idle','idle2',5.8]
+    ]){
+      const e={...actor(1),role:'leaper',action,scale:.98,variant:'2',hp:76}
+      const game={state:{mode:'playing',time:0},enemies:[e]}
+      const dt=1/fps
+      // The next authoritative packet can arrive before or after the
+      // guard has selected a safe looping posture.
+      for(let frame=0;frame<(duration+.25)*fps;frame++){
+        game.state.time=frame*dt
+        if(game.state.time>=duration){e.action=next;e.actionAt=duration}
+        show(game,dt)
+      }
+      const [body]=visible
+      assert.equal(body.motion,clip)
+      assert.ok(Math.abs(body.rate*seconds-1)<.0001,action+' at '+fps+' Hz')
+      assert.equal(body.starts,2)
+      clear()
+      // A stale event stays skipped after the first rendered frame.
+      Object.assign(e,{action,actionAt:0})
+      for(let i=0;i<3;i++){
+        game.state.time=duration*.69+i*dt
+        show(game,dt)
+      }
+      const [joined]=visible
+      assert.equal(joined.motion,clip)
+      assert.equal(joined.starts,1)
+      clear()
+    }
+  }
+})
+
 test('a hit followed by death plays one collapse and holds the final pose through late snapshots', async () => {
   for (const crawling of [false, true]) {
     const { game, step, visible, clear } = await adapter()
