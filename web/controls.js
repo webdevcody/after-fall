@@ -1,4 +1,4 @@
-import {carriage,collapse,focusPitch} from '../shared/motion.js'
+import {carriage,collapse,focusPitch,cameraEye} from '../shared/motion.js'
 import * as T from 'three'
 
 export function controls(ctx){
@@ -144,7 +144,7 @@ export function controls(ctx){
         const turn=Math.atan2(-dx,-dz)-camera.rotation.y
         camera.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-14*dt))
         const y=focus===source?source.y+(state.lowGrab?.37:1.46):focus.y
-        camera.rotation.x=track(camera.rotation.x,dt,state.lowGrab,y-pos.y,Math.hypot(dx,dz))
+        camera.rotation.x=track(camera.rotation.x,dt,state.lowGrab||state.pinned,y-pos.y,Math.hypot(dx,dz))
       }
       if(pressed.delete('Space'))ctx.survivors.shove()
     }else{
@@ -182,7 +182,7 @@ export function controls(ctx){
         emit('land')
       }
     }
-    eye=T.MathUtils.damp(eye,state.crouching?.94:1.57,15,dt)
+    eye=cameraEye(eye,state,dt)
     const turn=(camera.rotation.y-lastYaw)/Math.max(.001,dt)
     lastYaw=camera.rotation.y
     const shift=rig.update(state,dt,turn,down('KeyD')-down('KeyA'))

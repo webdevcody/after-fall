@@ -194,7 +194,9 @@ function chapel(kit){
   const {mat:m,group,wall,box,rod,light,label}=kit
   group(9.22,0,-12.99,-rightAngle,()=>{
     box(m.wood,0xf7f0dd,0,2.043,-3.17,8.4,4.086,6.34)
-    wall(0,-3.17,8.4,6.34,4.1)
+    // The tilted siding reaches 116 mm beyond the shell. Keep the rear
+    // wall fixed and fit the deeper trim separately so the recesses stay open.
+    wall(0,-3.112,8.4,6.456,4.1)
     for(let j=0;j<24;j++)box(m.wood,0xd7d3c1,0,.229+j*.163,.047,8.39,.185,.113,0,-.14)
     gable(kit,0,-3.08,8.4,6.42,4.072,.888,0xe5e2c9,0x485151)
     group(0,0,-6.34,Math.PI,()=>{
@@ -207,7 +209,10 @@ function chapel(kit){
     for(const d of [-1,1]){
       for(const z of [-.051,1.571])box(m.wood,frame,d*1.245,9.477,z,.21,2.07,.205)
       sash(kit,2.682*d,2.005,.881,2.579,d<0,d>0)
+      const reach=d>0?.3555:.2665 // outer board or concrete sill
+      wall(d*2.682,reach/2,d>0?1.259:1.201,reach,3.36)
       box(m.wood,frame,d*4.107,2.065,.106,.179,4.128,.214)
+      wall(d*4.107,.106,.179,.214,4.128)
     }
     rod(m.paint,0x304853,[0,10.657,.79],[0,14.726,.79],2.051,.045,4)
     rod(m.metal,0xba9051,[0,9.114,.79],[0,9.962,.79],.574,.316,20)
@@ -216,6 +221,8 @@ function chapel(kit){
     box(m.wood,0xb3a487,0,15.416,.79,.73,.07,.074)
     group(0,0,1.741,0,()=>{
       door(kit,0,0x4b3934,true)
+      wall(0,.161,1.579,.406,2.41) // crossed boards on the tower door
+      wall(-.197,.392,.406,.06,1.72) // evacuation notice fixed to the boards
       box(m.concrete,cream,0,2.882,.135,2.336,.27,.692)
       label('shelter',0,3.51,.047,1.297,.837)
       box(m.wood,0x9e8666,0,5.548,.084,.209,2.506,.264)

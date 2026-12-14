@@ -4,12 +4,92 @@ import { readFileSync } from 'node:fs'
 import { AnimationMixer, LoopOnce, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { modelHeight } from '../native/injury.js'
+import { leapClips } from '../../shared/actors/leaper-motion.js'
 
 function glb(path) {
   const bytes = readFileSync(new URL(path, import.meta.url))
   const length = bytes.readUInt32LE(12)
   return { bytes, doc: JSON.parse(bytes.subarray(20, 20 + length)), bin: bytes.subarray(28 + length) }
 }
+
+test('leaper rooftop motions preserve continuous bends, ledge contacts and the crouched struggle',async()=>{
+  const {bytes}=glb('walker.glb')
+  const loader=new GLTFLoader().register(()=>({name:'SkipImages',loadTexture:async()=>null}))
+  const model=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')
+  const mixer=new AnimationMixer(model.scene)
+  const point=key=>model.scene.getObjectByName(key).getWorldPosition(new Vector3())
+  for(const [key,duration] of Object.entries(leapClips)){
+    const name=key==='shove'?'repel':key
+    const clip=model.animations.find(a=>a.name===name)
+    assert.ok(clip&&Math.abs(clip.duration-duration)<.001,name)
+    for(const track of clip.tracks){
+      const n=track.getValueSize(),v=track.values
+      assert.ok(v.every(Number.isFinite),name+' finite '+track.name)
+      if(key==='pin'||key==='watch'){
+        for(let j=0;j<n;j++)assert.ok(Math.abs(v[j]-v.at(j-n))<1e-5,name+' loop '+track.name)
+      }
+      if(n===4)for(let j=4;j<v.length;j+=4){
+        let dot=0
+        for(let i=0;i<4;i++)dot+=v[j+i-4]*v[j+i]
+        assert.ok(dot>.951,name+' joint flip '+track.name+' at '+j/4)
+      }
+    }
+    const a=mixer.clipAction(clip).setLoop(LoopOnce,1).play()
+    a.clampWhenFinished=true
+    if(key==='watch'||key==='pin'){
+      for(let j=0;j<34;j++){
+        mixer.setTime(duration*j/34)
+        const h=point('Head')
+        if(key==='watch'){
+          assert.ok(h.y>.87&&h.y<1.07&&h.z>.15)
+          for(const side of ['L','R'])assert.ok(Math.abs(point('Foot'+side).y-.104)<.009)
+        } else {
+          assert.ok(h.y>.55&&h.y<.79&&h.z>.32&&h.z<.52)
+          for(const side of ['L','R'])assert.ok(point('Hand'+side).z>.415)
+        }
+      }
+    } else if(key==='climb'){
+      mixer.setTime(.65*duration)
+      for(const side of ['L','R']){
+        const hand=point('Hand'+side)
+        assert.ok(hand.y>1.30&&hand.z>.29,'hook ledge')
+      }
+    } else if(key==='pounce'){
+      mixer.setTime(.57)
+      assert.ok(point('Head').y<.87)
+      mixer.setTime(1.18)
+      assert.ok(point('Head').y>1)
+      for(const side of ['L','R'])assert.ok(point('Hand'+side).z>.55)
+    } else {
+      mixer.setTime(duration-.001)
+      assert.ok(point('Head').y>1.4)
+      for(const side of ['L','R'])assert.ok(Math.abs(point('Foot'+side).y-.104)<.016)
+    }
+    a.stop()
+  }
+})
+
+test('all seven outer garments follow the waist and leave separate shoulders',()=>{
+  const {doc,bin}=glb('walker.glb')
+  for(const part of doc.meshes[0].primitives.slice(9,16)){
+    const attr=doc.accessors[part.attributes.POSITION]
+    const offset=doc.bufferViews[attr.bufferView].byteOffset
+    let halfWidth=0,maxZ=-1,minZ=1,waist=0
+    for(let i=0;i<attr.count;i++){
+      const k=offset+12*i,x=bin.readFloatLE(k),y=bin.readFloatLE(k+4),z=bin.readFloatLE(k+8)
+      if(y>1.065&&y<1.125){
+        halfWidth=Math.max(halfWidth,Math.abs(x))
+        minZ=Math.min(minZ,z)
+        maxZ=Math.max(maxZ,z)
+        waist++
+      }
+      if(y>1.25&&y<1.45)assert.ok(Math.abs(x)<.232,'armhole at '+i)
+    }
+    assert.ok(waist>36)
+    assert.ok(halfWidth>.18&&halfWidth<.241,'no inflated or collapsed waist')
+    assert.ok(maxZ-minZ>.28&&maxZ-minZ<.389,'natural depth')
+  }
+})
 
 for (const name of ['walker', 'mutant']) {
   const native = glb(name + '.glb')
@@ -31,13 +111,33 @@ for (const name of ['walker', 'mutant']) {
     const boxes = parts.map(p => native.doc.accessors[p.attributes.POSITION])
     const extent = Math.max(...boxes.map(b => b.max[1])) - Math.min(...boxes.map(b => b.min[1]))
     assert.ok(Math.abs(modelHeight({ mutant: name === 'mutant' }) - extent) < .001)
-    assert.equal(parts.length, name === 'mutant' ? 12 : 16)
+    assert.equal(parts.length, name === 'mutant' ? 12 : 17)
     for (const [slot, part] of parts.entries()) assert.equal(part.material, slot)
     for (const [index, surface] of original.entries()) {
       const visible = index ? parts.slice(9, 11) : parts.slice(0, 5)
       const count = visible.reduce((n, part) => n + native.doc.accessors[part.indices].count, 0)
       assert.equal(count, source.doc.accessors[surface.indices].count)
-      for (const part of visible) assert.deepEqual(part.attributes, surface.attributes)
+      for (const part of visible) {
+        if(!index)assert.deepEqual(part.attributes,surface.attributes)
+        else {
+          // Growths inherit every original skin and color attribute. Spawn
+          // also needs a projected UV channel for the shared patina shader.
+          const {TEXCOORD_0,...originalAttributes}=part.attributes
+          assert.deepEqual(originalAttributes,surface.attributes)
+          assert.equal(TEXCOORD_0,visible[0].attributes.TEXCOORD_0)
+          const uv=native.doc.accessors[TEXCOORD_0]
+          assert.equal(uv.type,'VEC2')
+          assert.equal(uv.componentType,5126)
+          assert.equal(uv.count,source.doc.accessors[surface.attributes.POSITION].count)
+          const view=native.doc.bufferViews[uv.bufferView]
+          assert.equal(view.target,34962)
+          for(let k=0;k<2;k++){
+            const axis=Array.from({length:uv.count},(_,i)=>native.bin.readFloatLE(view.byteOffset+(2*i+k)*4))
+            assert.ok(axis.every(Number.isFinite))
+            assert.ok(Math.max(...axis)-Math.min(...axis)>.42)
+          }
+        }
+      }
     }
     for (const cap of parts.slice(5, 9)) {
       const a = cap.attributes
@@ -65,7 +165,8 @@ for (const name of ['walker', 'mutant']) {
         // wardrobe in one embedded map so weathering never starts on white.
         atlases.add(panel.pbrMetallicRoughness.baseColorTexture.index)
       }
-      assert.equal(styles.size, 7)
+      assert.equal(styles.size, 8)
+      assert.equal(native.doc.materials[parts[16].material].name,'Mantle')
       assert.equal(atlases.size, 1)
       const [index] = atlases
       const texture = native.doc.textures[index]

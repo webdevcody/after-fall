@@ -15,7 +15,7 @@ for (let i = 0, seed = 87; i < flecks.length; i++) {
 export const textures = { weatherNoise: { source: flecks, size: [128, 128], format: 'rgba8unorm' } }
 
 let activeRun, torch, pitch = 0, yaw = 0, brightness = 0
-let lastPitch, lastYaw, lastRoll, lastMode, grainTime = 0, iris = 1
+let lastPitch, lastYaw, lastRoll, lastMode, grainTime = 0, iris = 1, pinRecovery = 0
 const { atan2, cos, sin, exp, min, max } = Math
 
 // Walkable roof footprints, in metres. Fade the visible drops across
@@ -74,7 +74,7 @@ export function weather(game, layout, dt) {
     activeRun = game
     torch = null
     lastMode = null
-    brightness = grainTime = 0
+    brightness = grainTime = pinRecovery = 0
     weatherData.fill(0)
     if (!game) {
       gpu.writeBuffer(weatherData)
@@ -142,11 +142,19 @@ export function weather(game, layout, dt) {
   // The shutter trails actual camera pitch, yaw and roll. Keep the history
   // local, reset on restarts, and wrap yaw across the ±pi seam.
   const roll = r.z || 0
-  const shutter = lastMode === s.mode && !me.reduceMotion && step ? .008 / max(step, .005) : 0
+  const shutter = lastMode === s.mode && !me.reduceMotion && step ? optics.shutter / max(step, .005) : 0
   const deltaYaw = lastYaw === undefined ? 0 : r.y - lastYaw
   weatherData[16] = atan2(sin(deltaYaw), cos(deltaYaw)) * shutter
   weatherData[17] = (r.x - (lastPitch ?? r.x)) * shutter
   weatherData[18] = (roll - (lastRoll ?? roll)) * shutter
+  // The forced pitch can reach the shader's ordinary trail limit. Scale
+  // after that limit, then let the shutter reopen as the player gets up.
+  pinRecovery = s.pinned ? .25 : max(0, pinRecovery - step)
+  if (pinRecovery > 0 && shutter) {
+    const length = Math.hypot(weatherData[16] * canvas.height / max(1, canvas.width), weatherData[17], weatherData[18])
+    const scale = (1 - 3 * pinRecovery) * min(1, optics.trail / max(.0001, length))
+    for (let i = 16; i <= 18; i++) weatherData[i] *= scale
+  }
   weatherData[19] = s.mode === 'menu' ? .58 : 1
   if (!me.reduceMotion) grainTime = (grainTime + 37.19) % 700
   weatherData[20] = grainTime

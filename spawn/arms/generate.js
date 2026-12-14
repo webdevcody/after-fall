@@ -135,16 +135,18 @@ export async function exportArms(){
       const left=overlay.getObjectByName('Left sleeve')
       const open=overlay.getObjectByName('Counterbalance hand')
       const support=overlay.getObjectByName('Support glove')
+      const cradle=overlay.getObjectByName('Cupped glove')
       if(id==='pistol'){
         // Sleeves have separate camera nodes so they can track a moving
         // wrist without dragging either elbow across the screen.
-        for(const [label,part] of [['left',left],['right',right],['support',support]]){
+        for(const [label,part] of [['left',left],['right',right],['support',support],['cradle',cradle]]){
           const local=part.clone()
+          local.visible=true
           local.position.set(0,0,0)
           local.quaternion.identity()
           local.scale.set(label==='support'?-.01:.01,.01,.01)
           const object=bake(local)
-          if(label!=='support')for(const mesh of object.children){
+          if(label==='left'||label==='right')for(const mesh of object.children){
             const p=mesh.geometry.attributes.position
             for(let i=0;i<p.count;i++){
               const z=p.getZ(i)
@@ -155,7 +157,7 @@ export async function exportArms(){
           await save(label,object)
         }
       }
-      left.visible=right.visible=support.visible=open.visible=false
+      left.visible=right.visible=support.visible=cradle.visible=open.visible=false
       await save(id,bake(overlay))
       if(id==='knife'){
         open.visible=true

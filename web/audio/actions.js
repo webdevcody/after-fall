@@ -94,12 +94,14 @@ export function playerSounds(mixer) {
         held = false
         stop('struggle')
         break
-      case 'shove':
-        play('swing', .38, {rate:.68})
+      case 'shove': {
+        const heavy = data.role === 'leaper'
+        play('swing', .38, {rate:heavy ? .54 : .68})
         play('cloth', .4, {delay:.1})
         play(168, .28, {to:46, duration:.31, delay:.14})
-        play('fall', .37, {rate:1.14, position:data.position, delay:.14})
+        play('fall', .37, {rate:heavy ? .78 : 1.14, position:data.position, delay:.14})
         break
+      }
       case 'jump': play('cloth', .24, {rate:1.19}); break
       case 'pickup': pickup(data.refill ? 'ammo' : data.type); break
     }
@@ -122,8 +124,11 @@ export function playerSounds(mixer) {
     if (held && !muted && (breath -= dt) <= 0) gasp()
   }
 
-  function reset(paused) {
-    held = false
+  function reset(paused, pinned) {
+    // The mixer silences active breaths on pause. A rooftop pin remains
+    // in force until the player escapes, even across a pause and resume.
+    held = paused && pinned
+    if (held) breath = 0
     swap = null
     if (!paused) reload = null
   }

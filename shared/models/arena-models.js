@@ -1,10 +1,10 @@
 import * as T from 'three'
-import {Part,seededRandom,stencil} from './firstperson-models.js'
+import {Part,loft,seededRandom,stencil} from './firstperson-models.js'
 import {meleePickup} from './rescue-kit.js'
 
 const {PI}=Math
 const black=0x1d201f,coal=0x292b2b,iron=0x494d4e,slate=0x606264,ash=0x77796e
-const walnut=0x70422c,sienna=0x9f5430,linen=0xbbad88
+const walnut=0x74462e,sienna=0x945334,linen=0xbbad88
 
 // Fictional solid game props. Camera-facing ridges and bevels share the
 // pickup silhouette. All scale, alignment and details are artistic choices.
@@ -12,6 +12,158 @@ const looks={
   scatter:{paint:0x343534,edge:0x515553,warm:walnut,halfWidth:2.67,markerHeight:10.38,flareZ:-62},
   carbine:{paint:0x393c3b,edge:0x525856,warm:0x45463e,halfWidth:2.76,markerHeight:12.04,flareZ:-54.8},
   ak:{paint:0x414646,edge:0x6c685e,warm:sienna,halfWidth:2.57,markerHeight:10.68,flareZ:-58.4}
+}
+
+// Tapered, closed forms give each game silhouette a different sweep back
+// toward the camera. The pickup and foreground versions share one contour.
+function sweep(part,id,detail){
+  const walnutSkin=id==='scatter',charcoal=id==='carbine'
+  const add=(shape,color,material='frame')=>part.add(shape,detail?material:'frame',color)
+  const body=(rows,color,finish)=>add(loft(rows,detail?24:8,detail&&!charcoal?.025:0),color,finish)
+  const grain=walnutSkin?0x754630:0x955739
+  const finish=charcoal?'rubber':'timber'
+  const color=charcoal?0x464943:grain
+  if(charcoal){
+    // The close end runs directly under the center of the ring. Keep
+    // every transverse section symmetric, including its raised details.
+    body([
+      [4.31,0,6.76,1.92,1.96],[5.71,0,6.71,2.27,2.29],
+      [6.97,0,6.69,2.19,2.12],[7.46,0,6.62,1.79,1.82],
+      [12.42,0,5.99,1.66,1.74],[15.87,0,5.51,1.79,1.87],
+      [16.18,0,5.49,.05,.08]
+    ],0x505456,'steel')
+    body([
+      [11.97,0,6.07,.31,.36],[12.24,0,5.92,1.78,1.87,.54],
+      [12.83,0,5.71,2.26,2.4,.58],[15.97,0,5.16,2.31,2.83,.51],
+      [18.19,0,4.36,2.39,3.39,.47],[20.79,0,3.24,2.41,4.18,.43],
+      [21.17,0,3.21,2.31,4.11,.45],[21.21,0,3.21,.04,.04]
+    ],color,finish)
+  }else{
+    const drop=walnutSkin?.68:0
+    body([
+      [3.72,0,6.39,.13,.14],[4.28,0,6.47,2.13,2.32,.65],
+      [5.67,0,6.49,2.42,2.45,.61],[6.18,.04,6.49,2.41,2.43,.57],
+      [7.37,.17,6.38,2.07,2.19,.72],[8.19,.29,6.24,1.97,2.23,.73],
+      [9.42,.48,5.99,1.98,2.27,.72],[11.27,.84,5.5,2.13,2.35,.83],
+      [12.42,1.02,5.19,2.26,2.6,.81],[13.53,1.35,4.93-drop*.39,2.38,2.91,.73],
+      [14.49,1.63,4.64-drop*.65,2.41,3.31,.72],
+      [18.29,2.74,3.31-drop,2.47,4.52,.68],[20.63,3.39,2.91-drop,2.59,4.97,.61],
+      [21.24,3.46,2.89-drop,2.53,4.92,.64],[21.28,3.46,2.89-drop,.04,.04]
+    ],color,finish)
+  }
+  // Wrapped end with planar UVs so the grain does not converge into a
+  // starburst at the camera-facing cap. Keep the center of frame clear.
+  const tailX=offset=>charcoal?0:3.45+offset
+  const tailY=charcoal?3.26:walnutSkin?2.23:2.87
+  const H=charcoal?4.22:5.03
+  if(!detail){
+    const end=loft([
+      [20.44,tailX(-.08),tailY+.1,2.58,H-.17,.58],
+      [20.83,tailX(0),tailY,2.74,H+.03,.56],
+      [21.29,tailX(.11),tailY-.2,2.79,H+.03,.58],
+      [22.44,tailX(.35),tailY-1.18,2.72,H-.12,.62],
+      [23.36,tailX(.55),tailY-2.08,2.6,H-.21,.63],
+      [23.76,tailX(.65),tailY-2.36,2.47,H-.44,.64],
+      [23.88,tailX(.65),tailY-2.4,2.16,H-.79,.76],
+      [23.91,tailX(.65),tailY-2.4,.01,.01]
+    ],8)
+    const {position,uv}=end.attributes
+    for(let i=0;i<position.count;i++)uv.setXY(i,position.getX(i)*.126,position.getY(i)*.126)
+    add(end,0x262827,'rubber')
+    return
+  }
+  // Continue the close silhouette out to the lower right camera edge.
+  // This foreground extension is omitted from the small world copy.
+  const skirt=loft([
+    [20.06,tailX(-.21),tailY+.16,2.49,H-.23,.58],
+    [20.39,tailX(-.12),tailY+.18,2.72,H+.16,.58],
+    [21.26,tailX(.16),tailY-.06,2.78,H+.27,.55],
+    [22.56,tailX(.56),tailY-.78,2.74,H+.15,.54],
+    [24.43,tailX(1.71),tailY-3.08,2.58,H+.08,.55],
+    [26.72,tailX(3.02),tailY-5.76,2.32,H-.32,.56],
+    [28.97,tailX(4.01),tailY-7.56,2.18,H-.5,.54],
+    [29.86,tailX(4.14),tailY-8.23,2.09,H-.86,.5],
+    [29.91,tailX(4.17),tailY-8.27,.02,.04,.57]
+  ],24)
+  const pos=skirt.attributes.position,map=skirt.attributes.uv
+  for(let i=0;i<pos.count;i++)map.setXY(i,pos.getX(i)*.08,(pos.getY(i)-pos.getZ(i))*.08)
+  add(skirt,0x303334,'rubber')
+  for(let i=0;i<3;i++){
+    const z=21.29+i*.88,r=i*.54
+    const offset=.13+.32*i,yy=tailY-.079-r
+    body([[z-.13,tailX(offset-.08),yy+.15,2.8,H+.29,.58],[z-.04,tailX(offset),yy+.11,2.87,H+.33,.58],
+      [z+.14,tailX(offset+.07),yy,2.86,H+.29,.58],[z+.19,tailX(offset+.09),yy-.11,2.72,H,.59]],
+    i===0?0x555349:0x222426,'rubber')
+  }
+  // Polished black lacquer, a seam in the casting and a few worn spots.
+  const dark=charcoal?0x282d2c:0x282827
+  for(const z of charcoal?[6.86,7.45,8.02,8.43]:[5.48,5.94]){
+    const x=0
+    const y=charcoal?6.58:6.49
+    const radius=charcoal?(z<7?2.29:1.94):2.51
+    body([[z-.21,x,y,radius-.21,radius-.21,.72],[z-.15,x,y,radius,radius,.67],
+      [z+.07,x,y,radius,radius,.67],[z+.12,x,y,radius-.2,radius-.17,.7]],
+      z===5.94||z===8.02?0x7f7664:dark,'steel')
+  }
+  if(charcoal){
+    for(let j=0;j<4;j++){
+      const z=14.14+j*1.29
+      part.box('rubber',black,[0,7.96-.063*(z-14),z],[3.41,.31,.68],.14,[.054,0,0])
+    }
+    for(const s of [-1,1])part.line('steel',iron,[[s*1.44,7.41,13.17],[s*1.77,7.43,15.83],
+      [s*1.83,7.11,20.38]],.077)
+  }else{
+    const random=seededRandom(walnutSkin?2917:9401)
+    for(let i=0;i<18;i++){
+      const z=8.41+random()*3.07
+      const x=(z-6.72)*.18+(random()-.5)*1.47
+      const y=8.4-.2*(z-8.41)
+      part.box('timber',i%4?0xae7853:0x684533,[x,y,z],
+        [.036+random()*.04,.076,.21+random()*.5],0,[.22,.19+.55*random(),0])
+    }
+    if(!walnutSkin){
+      for(const [z,tint] of [[14.19,0x45463c],[15.74,0x595746],[17.19,0x414439]]){
+        const r=(z-14)*.32
+        const x=1.56+r*.9,y=4.7-r*1.04
+        body([[z-.81,x-.22,y+.27,2.54,3.32+r-.13,.74],[z-.67,x-.19,y+.21,2.58,3.43+r-.11,.74],
+          [z+.52,x+.16,y-.18,2.55,3.51+r+.14,.74],[z+.71,x+.2,y-.21,2.52,3.47+r+.19,.74]],tint,'fabric')
+      }
+      part.line('fabric',0x746953,[[.73,8.12,14.2],[1.91,8.29,15.47],[2.79,8.11,17.66]],.071)
+      for(let k=0;k<8;k++){
+        const t=k/7
+        part.box('fabric',k%3?0x907c56:0x665b44,[1.14+1.54*t,8.166+.06*Math.sin(t*PI),14.32+2.8*t],
+          [.19,.06,.083],0,[-.04,.89,.18])
+      }
+    }
+  }
+}
+
+function curvedPanel(part,detail){
+  // Keep a continuous gestural arc in silhouette, with shallow raised
+  // ribs and a scuffed edge. No hidden surfaces or articulated internals.
+  const path=[
+    [-21.14,2.42],[-21.58,-.24],[-22.46,-3.72],[-24.37,-7.67],[-26.67,-10.89],
+    [-21.46,-14.64],[-18.16,-10.16],[-16.21,-6.41],[-14.79,-2.03],[-14.34,2.42]
+  ]
+  const shape=new T.Shape()
+  for(const [i,[z,y]] of path.entries())shape[i?'lineTo':'moveTo'](-z,y)
+  const shell=new T.ExtrudeGeometry(shape,{depth:3.29,bevelSegments:detail?2:1,
+    bevelEnabled:detail,bevelThickness:.19,bevelSize:.14})
+  shell.translate(0,0,-1.645)
+  shell.rotateY(PI/2)
+  const {uv,position}=shell.attributes
+  for(let i=0;i<position.count;i++)uv.setXY(i,position.getY(i)*.086,position.getZ(i)*.086)
+  part.add(shell,'frame',0x343836)
+  if(!detail)return
+  for(const sign of [-1,1]){
+    const x=sign*1.87
+    for(let i=0;i<4;i++){
+      const z=-20.54+i*1.63
+      part.line('frame',i===0?iron:0x4d514c,[[x,.62,z],[x,-2.98,z-.69],
+        [x,-6.31,z-1.91],[x,-8.58-i*.52,z-3.19-i*.23],[x,-10.42-i*.72,z-4.55-i*.54]],.14)
+    }
+  }
+  part.box('rubber',black,[0,-12.86,-24.06],[4.04,1.04,6.94],.23,[.623,0,0])
 }
 
 function silhouette(id,p,detail){
@@ -22,6 +174,7 @@ function silhouette(id,p,detail){
   const ring=(color,at,r,d,material='frame')=>p.disc(detail?material:'frame',color,at,r,d,undefined,detail?24:8)
   const coat=(at,size,r,turn)=>box(warm,at,size,r,turn,dark?'rubber':'timber')
   const y=6.89
+  sweep(p,id,detail)
   box(broad?walnut:black,[0,-.39,0],[3.55,12.2,5.31],.64,[-.19,0,0],broad?'timber':'rubber')
   box(black,[0,2.38,-6.88],[4.19,2.18,17.87],.49)
   box(paint,[0,4.74,-7.26],[4.79,3.55,24.29],.54)
@@ -34,21 +187,34 @@ function silhouette(id,p,detail){
     ring(black,[0,4.05,-34.83],1.29,31.77)
     coat([0,4.17,-29.76],[5.18,5.64,16.62],1.87)
     box(iron,[0,8.43,-37.3],[1.18,.57,42.37],.16)
-    coat([0,4.71,5.87],[4.73,6.18,4.45],.97,[.092,0,0])
-    box(black,[0,7.88,6.03],[3.98,.93,3.55],.42,[.19,0,0])
+    box(black,[0,6.54,4.18],[4.97,5.22,1.56],.63)
   }else{
     box(iron,[0,4.21,-17.46],[4.46,4.06,10.17],.48)
-    box(coal,[0,6.37,4.86],[4.21,4.67,4.53],.53)
+    box(coal,[0,6.54,4.23],[4.41,4.43,1.67],.58)
     if(weather){
       ring(iron,[0,7.71,-7.11],2.06,23.56)
-      coat([0,5.12,-28.42],[4.98,4.67,14.3],1.44)
-      coat([0,8.18,-30.27],[3.79,2.71,10.33],1.14)
+      if(detail){
+        p.add(loft([[-36,0,5.32,.08,.07],[-35.69,0,5.22,2.16,2.12,.83],
+          [-34.46,0,5.12,2.41,2.26,.72],[-31.34,0,5.12,2.49,2.33,.76],
+          [-28.78,0,5.12,2.54,2.38,.8],[-25.15,0,5.08,2.55,2.44,.76],
+          [-23.52,0,5.04,2.57,2.46,.66],[-22.75,0,5.03,2.68,2.54,.58],
+          [-21.69,0,5.04,2.67,2.55,.61],[-21.31,0,5.04,2.56,2.45,.75],
+          [-21.24,0,5.03,.02,.02]]),'timber',warm)
+        p.add(loft([[-35.38,0,8.17,.18,.16],[-35.14,0,8.17,1.79,1.21,.76],
+          [-33.23,0,8.17,1.89,1.37,.79],[-27.18,0,8.17,1.96,1.38,.73],
+          [-25.58,0,8.17,2.03,1.47,.76],[-25.06,0,8.17,1.93,1.4,.82],
+          [-24.91,0,8.17,.13,.15]]),'timber',0xab6644)
+        for(const z of [-35.37,-24.83]){
+          box(iron,[0,8.09,z],[4.21,3.18,.67],.31)
+          box(black,[0,8.09,z+.11],[4.28,3.22,.21],.074)
+        }
+      }else{
+        coat([0,5.12,-28.42],[4.98,4.67,14.3],1.44)
+        coat([0,8.18,-30.27],[3.79,2.71,10.33],1.14)
+      }
       box(iron,[0,7.38,-36.45],[4.28,5.61,1.43],.41)
       box(black,[0,3.37,-17.02],[3.82,4.82,6.07],.35,[.23,0,0])
-      for(let i=0;i<4;i++){
-        const a=.19+i*.13
-        box(coal,[0,.06-i*2.73,-17.64-i*.86-i*i*.21],[3.61,3.88,6.42],.38,[a,0,0])
-      }
+      curvedPanel(p,detail)
     }else{
       box(black,[0,6.89,-29.89],[4.86,5.53,23.76],.92)
       box(warm,[0,7.33,-29.89],[5.15,4.87,22.28],.74)
@@ -91,11 +257,6 @@ function silhouette(id,p,detail){
       box(iron,[side*1.67,9.58,-5.65],[.39,.23,15.9],.1)
     }else if(weather){
       for(let i=0;i<4;i++)box(black,[side*2.32,6.71,-32.12+i*2.4],[.37,1.08,1.54],.17)
-      for(let i=0;i<3;i++){
-        const z=-19.42+i*1.86
-        p.line('frame',iron,[[side*1.83,1,z],[side*1.83,-2,z-.61],
-          [side*1.83,-5.6,z-1.8],[side*1.83,-8.33,z-3.7]],.16)
-      }
       box(sienna,[side*1.43,-.16,.12],[.88,7.64,5.47],.32,[-.18,0,0],'timber')
     }else{
       for(let i=0;i<10;i++){
@@ -126,9 +287,6 @@ function silhouette(id,p,detail){
   const z=front+5.8
   box(coal,[0,(height+y)/2,z],[.71,height-y+.19,1.3],.18)
   box(ash,[0,height,z+.64],[.24,.34,.18],.064,undefined,"steel")
-  ring(iron,[0,y,7.47],broad?1.76:1.86,.43)
-  ring(black,[0,y,7.73],1.56,.23)
-  for(let i=-2;i<=2;i++)box(i===2?edge:iron,[0,y+i*.41,7.86],[2.52-Math.abs(i)*.24,.19,.16],.05)
   for(const z of [front+5.28,-18.46])ring(black,[0,y,z],broad?1.72:1.43,.72)
 }
 

@@ -3,10 +3,24 @@ const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const lerp=(a,b,t)=>(1-t)*a+t*b
 const damp=(a,b,rate,dt)=>lerp(a,b,1-Math.exp(-rate*dt))
 
+// Critically damped tracks in closed form. The shoulder leads the head
+// briefly, then both arrive at the same point. Reversing partway through
+// carries their velocities across the change without stacking impulses.
+function follow(track,target,rate,dt){
+  const gap=track.x-target
+  const v=track.v+rate*gap
+  const decay=Math.exp(-dt*rate)
+  track.x=target+(gap+dt*v)*decay
+  track.v=(track.v-rate*dt*v)*decay
+  return track.x
+}
+
 // Keep player heading and collision independent of lens movement. Pitch impulses
 // are removed by controls before applying the next frame's look delta.
 export function carriage(){
   let phase=0,pace=0,bank=0,kick=0,bump=0,roll=0
+  const lead={x:0,v:0},settle={x:0,v:0}
+  let interrupted=false
   function event(name){
     if(name==='land')bump=-.078
     if(name==='grab'||name==='hurt')kick=.061
@@ -29,7 +43,24 @@ export function carriage(){
     const drive=clamp(s.swingDrive??0,0,1)
     const contact=clamp(s.swingImpact??0,0,1)
     const shoulder=sway*(.025+.012*drive-.008*contact)
-    s.roll=(roll+shoulder)*amount
+    const long=s.weapon==='carbine'||s.weapon==='ak'||s.weapon==='scatter'
+    const blocked=!long||s.reducedMotion||s.grabbed||s.pinned||s.reloading||s.running||
+      (s.mode&&s.mode!=='playing')
+    const focus=s.aiming?1:0
+    let rise=0
+    if(blocked||interrupted){
+      lead.x=settle.x=focus
+      lead.v=settle.v=0
+    }else{
+      const timing=focus?1:.79
+      rise=follow(lead,focus,51*timing,dt)-follow(settle,focus,23*timing,dt)
+      if(Math.abs(rise)<.0001)rise=0
+    }
+    interrupted=!!blocked
+    // Lift the foreground relative to the eye, without changing camera
+    // position, pitch or heading. Only the horizon rolls around the ray.
+    s.shoulderRise=rise*(rise>0?5.4:1.56)
+    s.roll=(roll+shoulder)*amount-rise*(rise>0?.037:.021)
     return {
       pitch:amount*(breath+kick+.008*bob+.32*bump),
       height:amount*(.026*bob+breath*1.4+bump)
@@ -50,6 +81,12 @@ export function collapse(start,ground,t,reduced){
     pitch:lerp(start.pitch,.54,u*(2-u))-.13*rebound,
     roll:lerp(start.roll,-1.21,fall)+.23*rebound
   }
+}
+
+export function cameraEye(eye,state,dt){
+  // Pinned players drop toward the pavement. The feet remain the collision anchor.
+  const target=state.pinned?.60:state.crouching?.94:1.57
+  return damp(eye,target,state.pinned?20:15,dt)
 }
 
 // A low grab pulls the view down to the crawler's face. Return to the

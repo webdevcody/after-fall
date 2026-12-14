@@ -14,7 +14,7 @@ const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="tru
 </svg>`
 const bindings = [
   ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
-  ['Jump', 'Space'], ['Break grab', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
+  ['Jump', 'Space'], ['Escape grab / pin', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
   ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Ranged slot 1', '1'],
   ['Ranged slot 2', '2'], ['Melee slot', '3'], ['Check status', 'Hold Tab'],
   ['Toggle sound', 'M'], ['Toggle HUD', 'H']
@@ -48,10 +48,10 @@ const persistent = `
     <div class="af-reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <div class="af-hit" hidden></div>
     <div class="af-prompt" role="status" hidden><kbd></kbd><span></span></div>
-    <div role="status" class="af-notice">
-      <div class="af-warning" hidden></div>
-      <div class="af-incoming" hidden><span></span><strong></strong></div>
-      <div class="af-message"></div>
+    <div class="af-notice">
+      <div role="alert" class="af-warning" hidden></div>
+      <div role="status" class="af-incoming" hidden><span></span><strong></strong></div>
+      <div role="status" class="af-message"></div>
     </div>
     <div class="af-tip" hidden>Hold <kbd>Tab</kbd> for status <span>·</span> <kbd>Esc</kbd> for controls</div>
     <div class="af-indicators">
@@ -66,8 +66,8 @@ const persistent = `
       <div class="af-ammo"><span class="af-loaded"></span><span class="af-reserve"></span></div>
     </div>
   </div>
-  <div class="af-grab" role="alert" hidden>
-    <div>Press <kbd>Space</kbd> once to shove</div>
+  <div class="af-grab" role="alert" aria-atomic="true" hidden>
+    <div><strong hidden></strong> <span></span> <kbd>Space</kbd> <span></span></div>
   </div>`
 
 function records({bestScore, bestWave}, newBest) {
@@ -125,6 +125,7 @@ export function createInterface(ctx) {
   document.body.append(root)
   const get = name => root.querySelector('.af-' + name)
   const screen = get('screen'), panel = get('panel'), hud = get('hud'), grab = get('grab')
+  const [pinLabel,escapeVerb,,escapeInstruction] = grab.firstElementChild.children
   const ui = Object.fromEntries([...hud.querySelectorAll('[class]')].map(el => [el.className.slice(3), el]))
   const key = ui.prompt.querySelector('kbd'), prompt = ui.prompt.querySelector('span')
   const readout = createReadout()
@@ -182,7 +183,7 @@ export function createInterface(ctx) {
     root.dataset.mode = mode
     show(screen, mode === 'menu' || mode === 'paused')
     show(hud, mode === 'playing' && hudEnabled)
-    show(grab, mode === 'playing' && state.grabbed)
+    show(grab, false)
     const loading = document.querySelector('#loading')
     if (loading) loading.hidden = mode !== 'loading'
     page = ''
@@ -267,7 +268,7 @@ export function createInterface(ctx) {
   document.addEventListener('fullscreenchange', settings)
 
   function event(name, data = {}) {
-    readout.event(state, name)
+    readout.event(state, name, name === 'leaperPounce' ? state.time + data.contact : undefined)
     if (name === 'mode') syncMode()
     if (name === 'start') {
       previousBest = state.bestScore || 0
@@ -317,8 +318,9 @@ export function createInterface(ctx) {
       text(key, match?.[1] || '')
       text(prompt, match?.[2] || s.prompt)
     }
-    show(ui.prompt, !s.grabbed && s.prompt)
+    show(ui.prompt, !s.grabbed && !warning?.leap && s.prompt)
     show(ui.warning, warning)
+    ui.notice.classList.toggle('pounce', !!warning?.leap)
     if (warning) {
       text(ui.warning, warning.text)
       ui.warning.classList.toggle('urgent', !!warning.urgent)
@@ -344,7 +346,7 @@ export function createInterface(ctx) {
 
   function update(dt) {
     syncMode()
-    const view = readout.update(state)
+    const view = readout.update(state, undefined, ctx.input?.keys?.has('Space'))
     // Leave the camera fall unobstructed until the player hits the ground.
     if (mode === 'dead' && screen.hidden && (state.reducedMotion || (state.deathElapsed ?? Infinity) >= 1.05)) {
       show(screen, true)
@@ -356,14 +358,23 @@ export function createInterface(ctx) {
     gainTime = Math.max(0, gainTime - dt)
     const s = state
     // The escape control is essential even when the player has hidden their HUD.
-    show(grab, s.grabbed)
+    const cue = view.escapeCue
+    if (cue) {
+      grab.toggleAttribute('data-pinned', !!cue.status)
+      show(pinLabel, cue.status)
+      text(pinLabel, cue.status)
+      text(escapeVerb, cue.verb)
+      text(escapeInstruction, cue.instruction)
+    }
+    show(grab, cue)
     if (!hudEnabled) return
     const status = classic || peek ? Infinity : statusUntil - s.time
     const nextWave = s.waveDuration - s.waveTime
     contextual(ui.round, Math.max(status, nextWave <= 4 ? nextWave : 0))
     contextual(ui.tally, Math.max(status, s.wave > 1 ? 2.6 - s.waveTime : 0))
     contextual(ui.indicators, status)
-    contextual(ui.slots, s.grabbed ? 0 : Math.max(status, view.slotTime, s.prompt.includes('→') ? 1 : 0))
+    const picking = !view.warning?.leap && s.prompt.includes('→')
+    contextual(ui.slots, s.grabbed ? 0 : Math.max(status, view.slotTime, picking ? 1 : 0))
     if (view.slots !== previousSlots) {
       previousSlots = view.slots
       for (const item of view.slots) {
@@ -376,7 +387,8 @@ export function createInterface(ctx) {
       }
     }
     contextual(ui.inventory, view.melee || s.grabbed ? 0 : s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
-    ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && s.ammo > 0 && s.ammo <= s.capacity * .25)
+    ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && !view.warning?.leap &&
+      s.ammo > 0 && s.ammo <= s.capacity * .25)
     counters(s)
     notices(s, view.warning)
     show(ui.hit, classic && hitTime > 0 && !s.grabbed)

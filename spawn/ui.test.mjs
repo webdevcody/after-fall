@@ -167,6 +167,36 @@ test('wave four and nearby windups have brief cues that yield to the shove actio
   assert.equal(visible().length,0)
 })
 
+test('a rooftop pin replaces the dodge hint, uses the rebound key and only sends a fresh escape press',()=>{
+  draw({mode:'menu'})
+  const run={wave:5,waveTime:6,id:19,prompt:'E · Ammo'}
+  const enemy={role:'leaper',action:'pounce',impact:53.74,targetId:19,hp:1}
+  draw(run,buttons,[enemy])
+  find('LEAPER · DODGE')
+  assert.equal(visible().length,1)
+  const pinned={...run,grabbed:true,pinned:true}
+  const held={...buttons,jump:{...buttons.jump,held:true}}
+  assert.equal(draw(pinned,held,[enemy]).jump,undefined)
+  find('PINNED  /  RELEASE  MOUSE 4  THEN TAP ONCE')
+  draw(pinned)
+  const shove=find('PINNED  /  PRESS  MOUSE 4  ONCE TO BREAK FREE')
+  assert.equal(visible().length,1)
+  shove.press.pressed=true
+  assert.equal(draw(pinned).jump,true)
+  assert.equal(draw(pinned).jump,undefined)
+  draw({...run,grabbed:true})
+  find('ONCE TO SHOVE')
+  pointer.touch=true
+  draw(pinned)
+  const touch=find('PINNED  /  TAP ONCE TO BREAK FREE')
+  assert.equal(visible().length,1)
+  touch.press.pressed=true
+  assert.equal(draw(pinned).jump,true)
+  assert.equal(draw(pinned).jump,undefined)
+  pointer.touch=false
+  draw()
+})
+
 test('phone buttons respect the thumb area and discard hidden presses',()=>{
   pointer.touch=true
   canvas.width=390; canvas.height=844; canvas.safeArea=[0,45,390,763]
@@ -291,6 +321,9 @@ test('options are local during co-op and true pause is labeled only on solo runs
   find('RESUME').press.pressed=true
   assert.equal(draw({...squad,mode:'paused'}).pause,true)
   find('INVITE')
+  draw({...squad,mode:'paused',grabbed:true,pinned:true,roster:squad.roster.map(p=>({...p,pinned:p.grabbed}))})
+  find('PINNED  ·  RESUME TO BREAK FREE')
+  assert.equal(visible().filter(b=>b.text==='PINNED').length,1)
   draw({...squad,mode:'paused',teamSize:1,roster:squad.roster.slice(0,1)})
   find('PAUSED')
   assert.ok(!visible().some(b=>b.text.includes('MATCH LIVE')))

@@ -106,7 +106,7 @@ export function handMotion({camera,state,survivors}){
     out.low=clamp(1-ready,0,1)
     out.roll=calm*(.016*horizontal-.49*(state.roll||0)+.017*lateral+.007*rise)
     out.x=calm*(horizontal+.18*sin(breath-.65)+lateral)
-    out.y=calm*(vertical+impact+heave)
+    out.y=calm*(vertical+impact+heave)+(state.shoulderRise||0)
     out.z=calm*(.37*impact-.32*heave+.37*Math.abs(horizontal))
     out.alert=alert
     out.activity=calm

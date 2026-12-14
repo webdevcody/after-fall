@@ -12,6 +12,7 @@ import { parts as addParts } from './parts.mjs'
 import { variants } from './variants.mjs'
 import { crestGeometry } from '../../shared/actors/crest.js'
 import { threatMotion } from '../../shared/actors/threat-motion.js'
+import { leaperMotion, leapClips } from '../../shared/actors/leaper-motion.js'
 
 const loader = new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:async()=>null}))
 const flat = {height:()=>0,walls:[],obstacles:[]}
@@ -298,6 +299,28 @@ async function generate(name) {
     doc.animations.push(anim)
   }
   const upright={reach:1.15,grab:1.15,shove:.97,collapse:2.3}
+  if(!mutant) {
+    const {actor,bones}=actorRig(source,false,1)
+    actor.role='leaper'
+    actor.hp=1
+    actor.bakingLoop=true
+    const pose=leaperMotion(actor,bones)
+    for(const [key,duration] of Object.entries(leapClips)) {
+      actor.action=key
+      const steps=Math.ceil(duration*(key==='climb'?48:key==='watch'?16:30))
+      const times=Array.from({length:steps+1},(_,i)=>i*duration/steps)
+      const frames=times.map(t=>{
+        actor.elapsed=t
+        assert.ok(pose())
+        const state={}
+        for(const [joint,bone] of Object.entries(bones)){
+          state[joint]={q:bone.quaternion.clone().normalize(),p:bone.position.clone()}
+        }
+        return state
+      })
+      take(key==='shove'?'repel':key,frames,times)
+    }
+  }
   for(const [key,duration] of Object.entries(mutant?{shock:2}:{jog:.7,sprint:.4})) {
     const frames=special(source,mutant,key==='sprint',duration)
     take(key,frames,frames.map((_,i)=>duration*i/(frames.length-1)))

@@ -12,9 +12,10 @@ fn keep(c: VertexOutput) -> bool {
   let lost = u32(injury_lost(c.thing));
   let piece = u32(injury_piece(c.thing));
   let style = u32(injury_style(c.thing));
-  // Walker slots 9..15 hold seven alternative skinned outfits. Mutants
+  // Walker slots 9..15 hold workwear, 16 the leaper mantle. Mutants
   // retain their original growth surfaces at 9 and 10. A loose arm or leg
   // never gets a copy of the upper-body garment or headwear.
+  if (slot == 16u) { return piece == 0u && style == 9u; }
   if (slot >= 9u && style != 8u) {
     return piece == 0u && slot == 8u + style;
   }
@@ -58,6 +59,32 @@ fn fragment(c: VertexOutput) -> Lit {
   let role = injury_role(c.thing);
   let warning = injury_charge(c.thing);
   var glow = vec3f(0.);
+  if (role == 3.) {
+    if (slot <= 4u) {
+      let stain = smoothstep(.018, .1, cloth.r - cloth.g) * (1. - smoothstep(.063,.135,cloth.g));
+      cloth = mix(cloth * vec3f(.75,.86,.91), vec3f(.056,.111,.148) * (.29 + cloth.r * 1.9), stain * .72);
+      let bounce = smoothstep(.024,.097,cloth.g + .18 * cloth.r);
+      glow = cloth * vec3f(.31,.396,.438) * warning * (.21 + .79 * bounce);
+    } else if (slot == 16u) {
+      let fibres = afNoise(c.uv * vec2f(2.9, 1.1));
+      cloth *= .68 + .56 * fibres.g;
+      glow = cloth * vec3f(.047, .099, .115) * (.48 + warning);
+    }
+  }
+  if (slot >= 5u && slot <= 8u) { cloth = vec3f(.109, .014, .009); }
+  if (style == 8u && (slot == 9u || slot == 10u)) {
+    // Keep the darker cavities even under a bright lamp. Only the fine
+    // amber filaments brighten during a windup, never the entire shoulder.
+    let coarse = afNoise(c.uv * vec2f(.24, .17));
+    let fine = afNoise(c.uv * vec2f(1.9, 1.1) + coarse.yz * .027);
+    let ridge = .58 * coarse.r + .26 * coarse.b + .16 * fine.g;
+    let vein = 1. - smoothstep(.003, .027, abs(.56 - ridge));
+    let horn = smoothstep(.35, .76, ridge + .13 * (fine.r - .5));
+    let amber = vein * smoothstep(.32, .75, fine.b);
+    let skin = mix(vec3f(.049,.01,.008), vec3f(.34,.159,.085), horn);
+    cloth = mix(skin, vec3f(.46,.093,.013), amber * .71) * (.58 + .69 * fine.r);
+    glow = vec3f(.73,.094,.006) * amber * (.21 + warning);
+  }
   if (role == 1. && slot >= 9u) {
     cloth = mix(cloth, vec3f(.69, .077, .024) * (cloth.r + cloth.g + cloth.b), .73);
     glow = vec3f(.113, .018, .002) * warning;
@@ -75,8 +102,8 @@ fn fragment(c: VertexOutput) -> Lit {
       cloth = mix(shell, vec3f(.58, .14, .021), vein) * (.2 + rough * 1.35);
       glow = vec3f(1.21, .31, .026) * vein * warning;
     } else if (slot == 9u || slot == 10u) {
-      cloth *= vec3f(.81, .62, .42);
-      glow = cloth * vec3f(.75, .18, .009) * warning;
+      cloth *= vec3f(.93, .78, .58);
+      glow += cloth * vec3f(.33, .13, .014) * warning;
     }
   }
   let view = normalize(camera.at - c.at);

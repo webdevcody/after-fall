@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { readFileSync } from 'node:fs'
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { build } from 'esbuild'
 import { cases } from '../../shared/case-marks.js'
 import { equipment, playerState } from '../../shared/campaign.js'
@@ -18,7 +20,7 @@ async function fixture(){
       setup(b) {
         b.onResolve({filter:/^\.\/assets\.js$/},()=>({path:'poses',namespace:'mock'}))
         b.onLoad({filter:/.*/,namespace:'mock'},()=>({
-          contents:"export {default as poses} from './poses.json'", resolveDir:path('./')
+          contents:"export {default as poses} from './poses.json'; export {default as layout} from '../arena/layout.json'", resolveDir:path('./')
         }))
       }
     }]
@@ -37,11 +39,151 @@ async function fixture(){
   runInNewContext(outputFiles[0].text,device)
   const state={...playerState(),mode:'playing',time:3,shotAt:-100,swingAt:-100,weaponAt:-100}
   const pickup={x:-1,z:2,floorY:.15,readyAt:0,heading:0,type:'sword'}
-  const game={state,supplies:[pickup]}
+  const camera={position:{x:1.15,y:1.57,z:22.82},rotation:{x:0,y:0}}
+  const game={state,supplies:[pickup],camera,enemies:[]}
   const eye={camera:1.35}
   const step=()=>{state.time+=1/60;device.adapter.hands(game,eye,1/60)}
-  return {actors,pickup,state,step,clear:()=>device.adapter.hands(null,eye,0)}
+  return {actors,pickup,state,eye,step,camera,enemies:game.enemies,clear:()=>device.adapter.hands(null,eye,0)}
 }
+
+// Use the shipped mesh so the test covers each end of the silhouette.
+function verticesOf(id){
+  const bytes=readFileSync(new URL('./'+id+'.glb',import.meta.url))
+  const end=20+bytes.readUInt32LE(12)
+  const file=JSON.parse(bytes.toString('utf8',20,end))
+  const vertices=[]
+  for(const mesh of file.meshes)for(const part of mesh.primitives){
+    const pos=file.accessors[part.attributes.POSITION]
+    const buffer=file.bufferViews[pos.bufferView]
+    const start=end+8+(buffer.byteOffset||0)+(pos.byteOffset||0)
+    for(let i=0;i<pos.count;i++){
+      const offset=start+i*(buffer.byteStride||12)
+      const z=bytes.readFloatLE(offset+8)
+      vertices.push(new Vector3(bytes.readFloatLE(offset),bytes.readFloatLE(offset+4),z))
+    }
+  }
+  return vertices
+}
+
+function modelMatrix({rotation:r,at,size}){
+  return new Matrix4().makeRotationFromEuler(new Euler(-r.x,r.y-Math.PI,-r.z,'YXZ'))
+    .scale(new Vector3().setScalar(size[2])).setPosition(at.x,at.y,at.z)
+}
+
+test('baked carbine contour and ring share a vertical screen center through repeated focus',async()=>{
+  const {actors,state,eye,step,clear}=await fixture()
+  const base=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url))).carbine
+  const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
+  const undo=new Quaternion(...base.orientation).invert()
+  const sections=[.1283,.1597,.1819,.2126,.2256,.2443,.2672].map(z=>({z,points:[]}))
+  for(const point of verticesOf('carbine')){
+    const local=point.clone().add(origin).applyQuaternion(undo)
+    for(const section of sections)if(Math.abs(section.z-local.z)<1e-6)section.points.push(point)
+  }
+  state.weapon='carbine'
+  for(let i=0;i<180;i++){
+    state.moving=i>20
+    state.aiming=i<70||i>=110
+    eye.camera=(state.aiming?56:82)*Math.PI/180
+    step()
+    if(i!==66&&i!==174)continue
+    const item=[...actors].find(a=>a.handcarbine)
+    const matrix=modelMatrix(item),slope=Math.tan(eye.camera/2)
+    for(const {points} of sections){
+      assert.ok(points.length>=20)
+      const projected=points.map(p=>p.clone().applyMatrix4(matrix)).sort((a,b)=>a.x-b.x)
+      const a=projected[0],b=projected.at(-1)
+      assert.ok(Math.abs(a.x/a.z+b.x/b.z)*180/slope<.01,'baked center drift')
+      assert.ok(Math.abs(a.y/a.z-b.y/b.z)*360/slope<.01,'baked tilt')
+    }
+  }
+  clear()
+})
+
+test('long foreground silhouettes clear both the camera near plane and east arch wall',async()=>{
+  const {actors,state,eye,step,camera,clear}=await fixture()
+  const vertex=new Vector3()
+  const near=.05
+  for(const id of ['ak','carbine','scatter']){
+    state.weapon=id
+    const points=verticesOf(id)
+    let minimum=Infinity
+    let farthest=0
+    camera.rotation.y=-Math.PI/2
+    camera.position.z=-13.34
+    for(let i=0;i<480;i++){
+      camera.position.x=Math.min(20.0785,18.26+Math.max(0,i-201)*2.85/60)
+      const phase=i%240
+      state.aiming=phase>=16&&phase<48
+      state.running=state.moving=phase>=76&&phase<100
+      state.reloading=phase>=110&&phase<220
+      if(phase===110){state.reloadAt=state.time;state.reloadDuration=1.85}
+      const fov=(state.aiming?56:state.running?85:82)*Math.PI/180
+      eye.camera+=(fov-eye.camera)*(1-Math.exp(-14/60))
+      step()
+      const item=[...actors].find(a=>a['hand'+id])
+      for(const a of actors)if(a.handcradle||a.handleft||a.handright)assert.equal(a.size[2],item.size[2])
+      const matrix=modelMatrix(item)
+      const slope=Math.tan(eye.camera/2)
+      for(const point of points){
+        vertex.copy(point).applyMatrix4(matrix)
+        if(i>=240)farthest=Math.max(farthest,-vertex.z)
+        const h=-vertex.z*slope
+        if(Math.abs(vertex.x)<h*16/9&&Math.abs(vertex.y)<h)minimum=Math.min(minimum,-vertex.z)
+      }
+    }
+    assert.ok(minimum>near&&Number.isFinite(minimum),id+' nearest visible depth '+minimum)
+    assert.ok(farthest>0&&farthest<.22,id+' crossed the wall at '+farthest)
+  }
+  clear()
+})
+
+test('a corner, post or moving actor lowers the pose smoothly, then clears after a pin',async()=>{
+  const {actors,state,step,camera,enemies,clear}=await fixture()
+  state.weapon='ak'
+  const travel=n=>{for(let i=0;i<n;i++)step()}
+  travel(4)
+  const item=[...actors].find(a=>a.handak)
+  const original={...item.at}
+  const scale=item.size[2]
+  // Face the outer corner of the eastern arch, then turn away in place.
+  const diagonal=.22/Math.sqrt(2)
+  Object.assign(camera.position,{x:20.2985-diagonal,z:-9.48+diagonal})
+  camera.rotation.y=-Math.PI/4
+  travel(24)
+  assert.ok(item.size[2]<.2)
+  camera.rotation.y+=Math.PI
+  travel(60)
+  assert.equal(item.size[2],scale)
+  // A cylindrical post south of the start, approached along the center.
+  Object.assign(camera.position,{x:-4.9,z:16.08+.47+.22})
+  camera.rotation.y=0
+  travel(28)
+  assert.ok(item.size[2]<.2)
+  Object.assign(camera.position,{x:1.15,z:22.82})
+  travel(60)
+  assert.equal(item.size[2],scale)
+  const enemy={x:1.15,y:0,z:21.67,scale:1,hp:1}
+  enemies.push(enemy)
+  for(let i=0;i<40;i++){
+    const before=item.size[2]
+    enemy.z+=.016
+    step()
+    assert.ok(item.size[2]<=before&&before-item.size[2]<.035)
+  }
+  assert.ok(item.size[2]<.2)
+  state.pinned=state.grabbed=true
+  travel(15)
+  assert.ok(item.handpush&&!item.handak)
+  state.pinned=state.grabbed=false
+  state.shoveAt=state.time
+  enemy.z-=2
+  travel(60)
+  assert.ok(item.handak&&!item.handpush)
+  assert.equal(item.size[2],scale)
+  assert.deepEqual(item.at,original)
+  clear()
+})
 
 test('native pickup swaps replace visible models on the same node even when updates skip cooldown',async()=>{
   const {actors,pickup,state,step,clear}=await fixture()
@@ -86,7 +228,19 @@ test('native hand props are exclusive through the whole loadout and clear on lea
     assert.equal(hands[0]['hand'+id],true)
     assert.equal(Object.keys(equipment).filter(name=>hands[0]['hand'+name]).length,1)
     assert.ok(Object.values(hands[0].at).every(Number.isFinite))
+    const support=[...actors].filter(a=>a.handfree||a.handsupport||a.handcradle)
+    assert.equal(support.length,1)
+    assert.equal(!!support[0].handcradle,['ak','carbine','scatter'].includes(id))
   }
+  state.pinned=state.grabbed=true
+  for(let i=0;i<10;i++)step()
+  assert.ok([...actors].some(a=>a.handpush))
+  assert.ok(![...actors].some(a=>a.handfree||a.handsupport||a.handcradle))
+  state.pinned=state.grabbed=false
+  state.shoveAt=state.time
+  for(let i=0;i<33;i++)step()
+  assert.ok([...actors].some(a=>a['hand'+state.weapon]))
+  assert.ok(![...actors].some(a=>a.handpush))
   state.mode='menu'
   step()
   assert.equal(actors.size,0)

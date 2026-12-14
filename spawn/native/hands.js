@@ -1,12 +1,12 @@
 import {cases} from '../../shared/case-marks.js'
 import {isMelee} from '../run.js'
 import {pose} from '../arms/pose.js'
-import {poses} from './assets.js'
+import {poses,layout} from './assets.js'
 
 const radians=Math.PI/180
 const stock=new Map()
 const pieces={}
-let current=null,held=null,lamp=null,rim=null,lastId='',scale=0
+let current=null,held=null,lamp=null,rim=null,lastId='',scale=0,tuck=0
 
 function createStock(p){
   const type=p.type
@@ -47,6 +47,7 @@ function clear(){
   if(rim)destroy(rim)
   held=lamp=rim=null
   lastId=''
+  tuck=0
 }
 
 function attach(eye){
@@ -60,6 +61,7 @@ function attach(eye){
   })
   pieces.free=spawn({...part(),handfree:false})
   pieces.support=spawn({...part(),handsupport:false})
+  pieces.cradle=spawn({...part(),handcradle:false})
   pieces.left=spawn({...part(),handleft:false})
   pieces.right=spawn({...part(),handright:false})
   // Short falloff confines reflected light to the camera attachments.
@@ -90,11 +92,47 @@ function select(id,depth){
   lastId=id
 }
 
+// Keep the long foreground mesh on the player's side of nearby geometry.
+// Measure clearance along the view, with a small margin for the off-center
+// wrist. A wall behind the camera or a low curb never lowers the hands.
+function clearance(game){
+  const {position:p,rotation:r}=game.camera
+  const x=-Math.sin(r.y),z=-Math.cos(r.y)
+  const lowest=p.y-.42+Math.min(0,Math.sin(r.x)*.56)
+  let gap=.68
+  for(const w of layout.walls){
+    if(w[4]<lowest||p.x<w[0]-.68||p.z<w[1]-.68||p.x>w[2]+.68||p.z>w[3]+.68)continue
+    const a=Math.max(w[0]-p.x,Math.min(0,w[2]-p.x))
+    const b=Math.max(w[1]-p.z,Math.min(0,w[3]-p.z))
+    const toward=x*a+z*b
+    if(toward<=0)continue
+    const d=Math.hypot(a,b)
+    gap=Math.min(gap,d/Math.min(1,toward/d+.12))
+  }
+  for(const o of layout.obstacles){
+    if(o[3]<lowest||Math.abs(o[0]-p.x)>o[2]+gap||Math.abs(o[1]-p.z)>o[2]+gap)continue
+    gap=Math.min(gap,roundGap(o[0]-p.x,o[1]-p.z,o[2],x,z))
+  }
+  for(const e of game.enemies){
+    if(e.hp<=0||e.y+(e.crawling?.7:1.9)*e.scale<lowest||e.y>p.y+.3)continue
+    gap=Math.min(gap,roundGap(e.x-p.x,e.z-p.z,.32*e.scale,x,z))
+  }
+  return gap
+}
+
+function roundGap(a,b,r,x,z){
+  const along=x*a+z*b
+  if(along<=0||along>r+.68)return .68
+  const side=Math.max(0,Math.abs(x*b-z*a)-.08)
+  if(side>=r)return .68
+  return along-Math.sqrt(r*r-side*side)
+}
+
 function place(model,frame,lens){
   const p=frame.feetPosition,r=frame.rotation
   // Reproduce the overlay FOV by moving the authored hand pivot along Z.
-  model.at.x=p.x*scale
-  model.at.y=p.y*scale
+  model.at.x=(p.x+.074*tuck)*scale
+  model.at.y=(p.y-.22*tuck)*scale
   model.at.z=-(p.depth+frame.focus*(lens-1))*scale
   // Compensate Spawn's +Z model convention in the local YXZ basis.
   model.rotation.x=-r.pitch*radians
@@ -120,19 +158,34 @@ export function hands(game,eye,dt){
   }
   const frame=pose(poses,s,dt)
   const id=frame.id
-  // A high gesture needs extra near-plane clearance. Keep every part at
-  // the same physical scale so a glove cannot occlude its own sleeve.
-  const depth=id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
+  // The long silhouettes continue past the bottom edge. Push the entire
+  // assembly out of the near plane, scaling every camera offset equally
+  // so framing and wrist contacts hold even during the action tilt.
+  if(frame.cradle){
+    const free=Math.max(0,clearance(game)-.22)/.46
+    const target=Math.max(0,1-free*free)
+    tuck+=(target-tuck)*(1-Math.exp(-dt*(target>tuck?42:12)))
+    if(Math.abs(target-tuck)<.0001)tuck=target
+  }else tuck=0
+  const depth=frame.cradle?.50-.31*tuck:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
   place(held,frame,lens)
   pieces.free.handfree=!!frame.free
   pieces.support.handsupport=!!frame.support
+  pieces.cradle.handcradle=!!frame.cradle
   pieces.left.handleft=!!frame.left
   pieces.right.handright=!!frame.right
   for(const id in pieces)if(frame[id])place(pieces[id],frame[id],lens)
-  rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised
+  // Follow the long assembly with its fill. Double the distance needs four
+  // times the intensity to preserve the same surface brightness.
+  const fill=frame.cradle?depth/.22:1
+  rim.at.x=.074*tuck*scale
+  rim.at.y=-.047*fill-.22*tuck*scale
+  rim.at.z=-.106*fill
+  rim['light/lamp'].range=.24*fill
+  rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised*fill*fill
   const age=s.time-s.shotAt
   const flash=Math.max(0,1-age/.09)
   lamp['light/lamp'].intensity=(id==='scatter'?155:id==='carbine'?91:id==='deagle'?138:118)*flash*flash*(me.reduceFlashing?.23:1)

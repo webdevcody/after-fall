@@ -1,6 +1,50 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { weather, buffers, textures } from './native/weather.js'
+import {lens} from '../shared/lighting.js'
+
+test('a pin caps shutter trails after projection and restores them without a release flash', t => {
+  globalThis.me = { reduceMotion: false }
+  globalThis.spawn = record => record
+  globalThis.destroy = () => {}
+  globalThis.gpu = { writeBuffer() {} }
+  globalThis.canvas = {}
+  t.after(() => {
+    weather(null, {}, 0)
+    for (const key of ['me', 'spawn', 'destroy', 'gpu', 'canvas']) delete globalThis[key]
+  })
+  for (const [width, height, fps] of [[1280, 720, 30], [390, 844, 60], [1920, 1080, 144]]) {
+    Object.assign(canvas, { width, height })
+    const state = { mode: 'playing', time: 0, pinned: false, health: 100 }
+    const rotation = { x: 0, y: 0, z: 0 }
+    const game = { state, camera: { position: { x: 0, y: 1.57, z: 0 }, rotation } }
+    const advance = change => {
+      rotation.x += change
+      rotation.y += change
+      state.time += 1 / fps
+      weather(game, {}, 1 / fps)
+      const f = buffers.weatherFrame
+      return Math.min(lens.trail, Math.hypot(f[16] * height / width, f[17], f[18]))
+    }
+    assert.equal(advance(0), 0)
+    const normal = advance(.003)
+    state.pinned = true
+    assert.ok(Math.abs(advance(.003) - normal * .25) < 1e-7)
+    assert.ok(Math.abs(advance(.77) - lens.trail * .25) < 1e-7)
+    state.pinned = false
+    let trail = advance(-.003)
+    assert.ok(Math.abs(trail - normal * (.25 + 3 / fps)) < 1e-7)
+    for (let frame = 0; frame <= fps / 4; frame++) {
+      const next = advance(-.003)
+      assert.ok(next >= trail - 1e-7 && next - trail <= normal * .11)
+      trail = next
+    }
+    assert.ok(Math.abs(trail - normal) < 1e-7)
+    me.reduceMotion = state.pinned = true
+    assert.equal(advance(.7), 0)
+    me.reduceMotion = false
+  }
+})
 
 test('native weather tracks a single torch and freezes capture values on pause',t=>{
   const lamps=[],frames=[],gone=[]

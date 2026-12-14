@@ -50,7 +50,7 @@ function squad(s,left,top,width,row,showMenu=false) {
     const name = player.own?'YOU':String(player.name || '').replace(/\s+/g,' ').trim() || 'Survivor'
     const status = player.mode==='menu'?'LOBBY':player.mode==='dead'?
       (player.respawnIn>0?'BACK '+Math.ceil(player.respawnIn)+'s':'DOWN'):
-      player.grabbed?'GRABBED':player.mode==='paused'?'OPTIONS':'ALIVE'
+      player.grabbed?(player.pinned?'PINNED':'GRABBED'):player.mode==='paused'?'OPTIONS':'ALIVE'
     const tint = player.grabbed || player.mode==='dead' ? red : paper
     const room = Math.floor((width-112)/13)
     const letters = Array.from(name)
@@ -165,7 +165,8 @@ function screen(s,buttons,signals,touch,x,y,w,h) {
   const control = Math.max(48,Math.round(large*2.52))
   const name = paused ? (shared?'OPTIONS':'PAUSED') : waiting ? 'DOWN' : wipe ? 'SQUAD LOST' : dead ? 'OVERRUN' : 'CONTROLS'
   const lines = []
-  if (paused && shared) lines.push(s.grabbed?'GRABBED  ·  RESUME TO SHOVE':'MATCH LIVE  ·  YOU CAN BE HIT')
+  if (paused && shared) lines.push(!s.grabbed?'MATCH LIVE  ·  YOU CAN BE HIT'
+    :s.pinned?'PINNED  ·  RESUME TO BREAK FREE':'GRABBED  ·  RESUME TO SHOVE')
   if (waiting) lines.push('RESPAWN IN  '+Math.ceil(s.respawnIn)+'s','IF A TEAMMATE SURVIVES')
   if (joining) lines.push('IN PROGRESS  ·  WAVE '+two(s.teamWave)+'  ·  '+s.teamActive+' ALIVE')
   else if (paused || dead) {
@@ -180,7 +181,7 @@ function screen(s,buttons,signals,touch,x,y,w,h) {
     tips.push(label(buttons,'move','WASD')+'  MOVE   ·   '+label(buttons,'sprint','Shift')+'  SPRINT   ·   '+label(buttons,'light','F')+'  LIGHT')
     tips.push(label(buttons,'fire','LMB')+'  ATTACK   ·   '+label(buttons,'reload','R')+'  RELOAD')
     tips.push(label(buttons,'aim','RMB')+' / OPTION / ALT / '+label(buttons,'alternate','Z')+'  AIM')
-    tips.push(label(buttons,'jump','Space')+'  JUMP / SHOVE   ·   '+label(buttons,'collect','E')+'  PICK UP')
+    tips.push(label(buttons,'jump','Space')+'  JUMP / ESCAPE   ·   '+label(buttons,'collect','E')+'  PICK UP')
     tips.push(label(buttons,'slot1','1')+' / '+label(buttons,'slot2','2')+'  RANGED   ·   '+label(buttons,'slot3','3')+'  MELEE')
     tips.push(label(buttons,'crouch','C')+'  CROUCH   ·   HOLD '+label(buttons,'status','H')+'  STATUS   ·   '+label(buttons,'pause','P')+'  MENU')
   } else if ((paused || controlsOpen) && touch) {
@@ -294,7 +295,7 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   const meter = Math.round(base*1.75)
   const width = Math.min(Math.round(base*10),w*.43)
   const next = Math.ceil(Math.max(0,s.waveDuration - s.waveTime))
-  const {melee,slots,warning,slotTime} = view
+  const {melee,slots,warning,slotTime,escapeCue} = view
   const shared = s.teamSize>1
   if (score<s.score && (!shared || s.kills>kills)) {
     gain=(s.time<scoreUntil-.65 ? gain : 0) + s.score-score
@@ -310,7 +311,7 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   const squadY = top+2*meter+(compact?-6:4)
   const row = compact?17:Math.min(meter,Math.ceil(h*.018)+13)
   const boss = s.wave%4===0
-  const notify = warning || (!s.grabbed && s.waveTime<1.85 && (!status || s.wave===2 || boss))
+  const notify = !warning?.leap && (warning || (!s.grabbed && s.waveTime<1.85 && (!status || s.wave===2 || boss)))
   const replaceScore = notify && status && w<800
   if (status) {
     // The native text layout collapses whitespace. Give time and wave
@@ -359,11 +360,11 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   const ammoLeft = Math.max(ammoUntil-s.time,1.6-(s.time-s.weaponAt),
     !melee && s.ammo<=s.capacity*.25 ? 1.45-(s.time-s.shotAt) : 0)
   const showAmmo = !s.grabbed && !melee && (status || s.reloading || ammoLeft>0)
-  const picking = s.prompt?.includes('→')
+  const picking = !warning?.leap && s.prompt?.includes('→')
   const showSlots = !s.grabbed && (status || slotTime>0 || picking)
   if (showAmmo) {
     const ammo = s.reloading?'RELOADING':s.ammo+' / '+s.reserve
-    const glance = !status && !touch && !s.prompt && !showSlots
+    const glance = !status && !touch && !s.prompt && !showSlots && !warning?.leap
     const bw = glance ? base*(s.reloading?8:6) : width
     const position = glance ? at(x+w*.61-bw*.5,y+h*.81) : at(right-width,compact?squadY:statusY)
     box('ammo',ammo,position+size(bw,compact?row:meter)+(glance?middle+backing:alignRight+shadow)
@@ -387,21 +388,27 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
       box('slot'+n,name,pos+style+(item.held||item.selected?'border-left:3px '+line+' '+amber+';':''))
     }
   }
-  if (s.grabbed) {
+  if (escapeCue) {
     kit=false
     const key = label(buttons,'jump','Space')
-    const message = touch?'TAP ONCE TO SHOVE':'PRESS  '+key+'  ONCE TO SHOVE'
-    const bw = touch?151:Math.min(w-22,base*19)
+    const pinned = !!escapeCue.status
+    const prefix = pinned ? 'PINNED  /  ' : ''
+    const instruction = touch ? (pinned?'TAP ONCE TO BREAK FREE':'TAP ONCE TO SHOVE')
+      : escapeCue.verb.toUpperCase()+'  '+key+'  '+escapeCue.instruction.toUpperCase()
+    const bw = touch?151:Math.min(w-22,base*(pinned?24:19))
     const pos = touch?'position:absolute;right:calc(env(safe-area-inset-right) + 5px);bottom:calc(env(safe-area-inset-bottom) + 18px);'
-      :at(x+(w-bw)/2,y+h*.61)
-    const shove = box('shove',message,pos+size(bw,touch?68:meter+15)+middle+
-      font(touch?14:base,ink)+actionStyle,true)
+      :at(x+(w-bw)/2,y+h*(pinned ? .68 : .61))
+    const lettering = pinned ? face(touch?16:w<380?14:base+2,ink) : font(touch?14:base,ink)
+    const shove = box('shove',prefix+instruction,pos+size(bw,touch?68:meter+(pinned?21:15))+middle+
+      lettering+'text-align:center;'+actionStyle,true)
     if (shove?.pressed) signals.jump=true
     return
   }
   if (touch) touchpad(s,signals,melee)
   let message = ''
-  if (s.prompt?.startsWith('E · ')) {
+  if (warning?.leap) {
+    message=warning.text.toUpperCase()
+  } else if (s.prompt?.startsWith('E · ')) {
     message=(touch?'TAKE':label(buttons,'collect','E'))+'  /  '+s.prompt.slice(4).toUpperCase()
   } else if (!melee && s.ammo===0 && !s.reloading) {
     message=s.reserve ? (touch?'LOAD':label(buttons,'reload','R')+'  /  RELOAD')
@@ -413,9 +420,15 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   }
   if (message) {
     const bw=Math.min(w-24,base*Math.max(6,message.length*.58+1.6))
-    const promptY=touch ? Math.max(showSquad?squadY+4*row:0,showSlots?slotTop+3*slotRow:top+3*meter)+5
-      : Math.min(y+h*.72,y+h-edge-3*slotRow-meter-4)
-    box('prompt',message,at(x+(w-bw)/2,promptY)+size(bw,meter)+middle+face(base+1,amber)+backing)
+    let px=x+(w-bw)/2, py=Math.min(y+h*.72,y+h-edge-3*slotRow-meter-4)
+    if (touch && warning?.leap) {
+      // Keep the approach visible above the reticle, clear of the thumb pad.
+      py=y+h*.68
+      if (py+meter>y+h-120) px=Math.min(px,x+w-bw-166)
+    } else if (touch) {
+      py=Math.max(showSquad?squadY+4*row:0,showSlots?slotTop+3*slotRow:top+3*meter)+5
+    }
+    box('prompt',message,at(px,py)+size(bw,meter)+middle+face(base+1,warning?.leap?red:amber)+backing)
   }
 }
 
@@ -423,7 +436,7 @@ export function hud(s,buttons,enemies) {
   const signals = {held:{}}
   const [x,y,w,h] = canvas.safeArea
   const touch = !!pointer.touch
-  const view = readout.update(s,enemies)
+  const view = readout.update(s,enemies,buttons.jump?.held)
   frame++
   if (s.mode!==previous) {
     previous=s.mode

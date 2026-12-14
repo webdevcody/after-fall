@@ -41,3 +41,20 @@ test('synthesized gear and threat sounds match their timing and peak budget', ()
   assert.ok(sources.deagle().length > sources.ak().length)
   assert.ok(sources.windup().length/sampleRate<.92)
 })
+
+test('the rooftop warning precedes take-off and ends before the separate impact', () => {
+  const cues = gearCues(sampleRate)
+  const climb = cues.scrabble()
+  const call = cues.pounce()
+  const level = (signal, from, to) => {
+    const part = signal.subarray(from*sampleRate, to*sampleRate)
+    return Math.sqrt(part.reduce((total,value)=>total+value**2,0)/part.length)
+  }
+  assert.ok(climb.length/sampleRate < 2.5)
+  assert.ok(level(climb,.1,.29) > .08)
+  assert.ok(level(climb,1.69,1.95) > .12)
+  assert.ok(level(call,.06,.53) > .11)
+  assert.ok(level(call,.76,1.09) > .11)
+  assert.ok(call.length/sampleRate < 1.74)
+  assert.ok(cues.slam().length/sampleRate/.78 < .98)
+})

@@ -12,6 +12,7 @@ const walker = stored(worker, { arms: true })
 const mutant = stored(mutation, { arms: true })
 const actors = new Map()
 const radians = Math.PI / 180
+const perchRate = 1 / 2.35, pinRate = 1 / 1.15
 let current = null
 let frame = 0
 
@@ -78,6 +79,29 @@ function animate(slot, e, pose, time, dt, frozen) {
   }
 
   const crawling = pose.clip === 'crawl' || pose.clip === 'crawl2'
+  if (e.role === 'leaper' && !e.crawling) {
+    if (action === 'watch' || action === 'pin') {
+      setMotion(slot, pose.clip, action === 'pin' ? pinRate : perchRate, first ? 0 : .125, true, false)
+      return
+    }
+    if (action === 'climb' || action === 'pounce' || action === 'land' || action === 'shove') {
+      const duration = action === 'climb' ? 2.5 : action === 'pounce' ? 1.74 : action === 'land' ? 1.18 : .97
+      // The server supplies the exact feet position. Late joins need an
+      // appropriate airborne pose, never an upright replay at the ledge.
+      if (event) slot.skip = first && age > duration * .58
+      if (frozen) slot.skip = true
+      if (age >= duration - .025 || slot.skip) {
+        // If the next packet names this same loop, setMotion preserves
+        // its playback clock. Start at the final rate even one tick early.
+        const next = action === 'climb' ? 'watch' : action === 'pounce' ? 'pin' : 'idle' + e.variant
+        const rate = next === 'watch' ? perchRate : next === 'pin' ? pinRate : 1 / (e.variant ? 5.8 : 5.1)
+        setMotion(slot, next, rate, first ? 0 : .077, true, false)
+      } else {
+        setMotion(slot, pose.clip, 1 / duration, first ? 0 : .071, false, event)
+      }
+      return
+    }
+  }
   const held = action === 'grab'
   if (step || held || crawling) {
     const seconds = pose.clip === 'jog' ? .7 : pose.clip === 'sprint' ? .4 :
@@ -157,7 +181,10 @@ export function infected(game, layout, dt) {
     thing.rotation.x = -r.pitch * radians
     thing.rotation.z = -r.roll * radians
     animate(slot, e, pose, time, dt, frozen)
-    if (e.role === 'runner') {
+    if (e.role === 'leaper') {
+      thing.injury.charge = e.hp <= 0 ? 0 : e.action === 'pin' ? 1 :
+        e.action === 'pounce' ? Math.min(1, Math.max(0, (time-e.actionAt-.74)*1.25)) : .21
+    } else if (e.role === 'runner') {
       const t = time - e.rushAt
       thing.injury.charge = e.hp > 0 && t >= 0 && t < 1.47 ? (t < .4 ? 1 : .43) : 0
     } else if (e.role === 'boss') {

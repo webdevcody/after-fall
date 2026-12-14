@@ -12,7 +12,7 @@ Move with WASD, sprint with Shift, crouch with C or Ctrl and jump with Space. Pr
 
 Use 1 and 2 for ranged equipment and 3 for melee. You start with an empty first slot, a Glock in the second and a knife in the third. Selecting an empty slot reserves it while you keep holding your current item. Approach a case to see its destination and what it replaces. A replaced item stays in the world briefly for another survivor, with its remaining ammunition. The original pickup returns on its own timer.
 
-Runners first appear in wave two. Every fourth wave can bring a boss. Watch for the charge and shockwave cues. All players in the room face the same threats, even when joining mid-wave.
+Runners first appear in wave two. Every fourth wave can bring a boss. From wave five, watch the rooftops for leapers. Move clear when one commits to a jump. If pinned, press Space once to shove it away. If you were already holding Space, release it first. All players in the room face the same threats, even when joining mid-wave.
 
 ## Development workflow
 

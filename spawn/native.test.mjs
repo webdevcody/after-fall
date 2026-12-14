@@ -4,12 +4,13 @@ import { build } from 'esbuild'
 import { runInNewContext } from 'node:vm'
 import { plan } from './build.mjs'
 import { schema, starts } from './native/arena.js'
-import { readSeat, stockTypes } from './native/wire.js'
+import { readEnemy, readSeat, stockTypes } from './native/wire.js'
 
 // Execute exactly the staged entry point. Only platform primitives are
 // replaced, so offline tests can catch wiring mistakes before an SDK play.
-async function stage(entry = 'afterfall.js') {
+async function stage(entry = 'afterfall.js', fixture = false) {
   const { files } = await plan()
+  assert.doesNotMatch(files.get('matchState.js'), /export function encounter\(/)
   const result = await build({
     bundle: true, entryPoints: [entry], format: 'iife', globalName: 'entry',
     write: false, logLevel: 'silent', platform: 'neutral',
@@ -21,6 +22,11 @@ async function stage(entry = 'afterfall.js') {
           if (path === 'lib/sound') return { contents: 'export function sound(name) { return playSound(name) }' }
           if (path === 'lib/motion/stored') return { contents: 'export function stored(id) { return { id, motion: name => name } }' }
           if (path === 'lib/motion') return { contents: 'export function play() {} export function stop() {} export function playing() {return true}' }
+          // Only the test referee can position a late-wave encounter. The
+          // packaged source and every device keep the ordinary public API.
+          if (fixture && path === 'matchState.js') {
+            return { contents: files.get(path) + '\nexport function encounter() { return match }' }
+          }
           return { contents: files.get(path) }
         })
       }
@@ -60,8 +66,8 @@ function device(code, players, local, encounter) {
 
 // Each device is a different VM. Nothing except explicitly replicated
 // properties and per-player input channels is visible to the room device.
-async function room(scratch = Float32Array) {
-  const [client, authority] = await Promise.all([stage(), stage('matchState.js')])
+async function room({ scratch = Float32Array, fixture = false } = {}) {
+  const [client, authority] = await Promise.all([stage(), stage('matchState.js', fixture)])
   const players = [], devices = new Map(), matchState = {}, encounter = { matchState }
   const referee = { Float32Array: scratch, having: (...names) => players.filter(t => names.every(n => n in t)) }
   runInNewContext('Math.random = () => .47;\n' + authority, referee)
@@ -94,7 +100,7 @@ async function room(scratch = Float32Array) {
       tick()
     } }
   }
-  return { tick, join, matchState }
+  return { tick, join, matchState, encounter: referee.entry.encounter }
 }
 
 test('staged server binds the camera, input, HUD, monsters, audio and inventory', async () => {
@@ -247,6 +253,116 @@ test('a dropped item replaces the same visible case for existing and late-joinin
   for (const d of [a, b]) verifyCase(d, 'sword')
 })
 
+test('a rooftop pin is local to its seat, needs a fresh Space and clears on disconnect', async () => {
+  const { tick, join, matchState, encounter } = await room({ fixture: true })
+  const a = join('One')
+  a.tap('start')
+  const b = join('Two')
+  b.tap('start')
+  const match = encounter()
+  const seat = i => readSeat(matchState.seats, i, {})
+  const owner = match.players.get(seat(0).id)
+  const eye = [...a.nodes].find(n => n.eye)
+  const partner = match.players.get(seat(1).id)
+  // Keep ordinary walkers off the test lane. All handling after placement,
+  // including when and where the leaper attacks, is actual room simulation.
+  let active
+  const advance = () => {
+    for (const e of match.enemies) {
+      if (e !== active) {
+        e.action = 'hit'
+        e.until = match.time + 30
+      }
+    }
+    tick()
+    if (!active) return
+    const actor = readEnemy(matchState.infected, match.enemies.indexOf(active))
+    assert.equal(actor.id, active.id)
+    assert.equal(actor.role, 'leaper')
+    assert.equal(actor.action, active.action)
+    assert.ok(matchState.infected.every(Number.isFinite))
+    for (const view of [a, b]) {
+      for (const t of view.nodes) {
+        if (!t.eye && !t.teammate && !t.injury && !t.handpush) continue
+        assert.ok([t.at.x, t.at.y, t.at.z, t.rotation.y].every(Number.isFinite))
+      }
+    }
+  }
+  Object.assign(partner.feet, { x: -10, z: 13 })
+  advance()
+  function releaseLeaper() {
+    assert.ok(owner.pick('leaper', 0))
+    active = match.enemies.find(e => e.leap)
+    assert.equal(active.role, 'leaper')
+    return active
+  }
+  const enemy = releaseLeaper()
+  const phases = new Set()
+  a.panel.jump.held = true
+  a.tap('jump')
+  for (let n = 0; n < 360 && !a.panel.pinned; n++) {
+    phases.add(enemy.action)
+    advance()
+  }
+  for (const phase of ['climb', 'watch', 'pounce']) assert.ok(phases.has(phase), phase)
+  assert.equal(enemy.action, 'pin')
+  for (let n = 0; n < 18; n++) advance()
+  assert.ok(a.panel.grabbed && a.panel.pinned && seat(0).pinned)
+  assert.equal(seat(0).lowGrab, false)
+  assert.equal(seat(0).health, 100)
+  assert.ok(!b.panel.grabbed && !b.panel.pinned && !seat(1).pinned)
+  assert.ok([...b.nodes].some(t => t.text === 'P1 !'))
+  assert.equal(eye.rotation.y, seat(0).yaw)
+  assert.ok(Math.abs(eye.at.y - a.person.at.y - .60) < .04)
+  assert.ok(eye.rotation.x > .12 && eye.rotation.x < .9)
+  const pinTime = seat(0).time
+  a.panel.jump.held = false
+  advance()
+  a.tap('jump')
+  advance()
+  assert.equal(a.panel.pinned, false)
+  assert.equal(a.panel.grabbed, false)
+  assert.equal(enemy.action, 'shove')
+  assert.ok(seat(0).shoveAt >= pinTime)
+  assert.ok([...a.nodes].some(n => n.handpush))
+  assert.ok(![...b.nodes].some(n => n.handpush))
+  assert.ok(![...b.nodes].some(t => t.text === 'P1 !'))
+  // The first look after a shove remains effective without snapping the
+  // camera straight from its forced angle to the last manual one.
+  a.panel.look.tilt += .01
+  const requested = a.panel.look.tilt
+  for (let i = 0; i < 25; i++) {
+    const prior = eye.rotation.x
+    advance()
+    assert.ok(Math.abs(prior - eye.rotation.x) < .16)
+  }
+  assert.ok(Math.abs(eye.rotation.x - requested) < .013)
+  assert.ok(Math.abs(eye.at.y - a.person.at.y - 1.57) < .04)
+
+  // A different leaper can target the same survivor once grace expires.
+  const second = releaseLeaper()
+  assert.notEqual(second.id, enemy.id)
+  for (let n = 0; n < 360 && !a.panel.pinned; n++) advance()
+  assert.ok(a.panel.pinned)
+  const original = seat(0).id
+  a.leave()
+  assert.equal(owner.holder, null)
+  assert.notEqual(second.action, 'pin')
+  assert.equal(b.panel.teamSize, 1)
+  assert.ok(![...b.nodes].some(t => t.teammate))
+  const replacement = join('One', a.person)
+  assert.equal(replacement.panel.mode, 'menu')
+  assert.equal(replacement.panel.pinned, false)
+  replacement.tap('start')
+  assert.notEqual(seat(0).id, original)
+  assert.equal(replacement.panel.teamActive, 2)
+  assert.ok(!replacement.panel.pinned && !replacement.panel.grabbed)
+  const x = replacement.person.at.x
+  replacement.panel.move.right = 1
+  tick(9)
+  assert.ok(Math.abs(replacement.person.at.x - x) > .1)
+})
+
 test('an invalid actor channel cannot stop later actors, world clocks or fresh joins', async () => {
   let fault = false
   class Scratch extends Float32Array {
@@ -259,7 +375,7 @@ test('an invalid actor channel cannot stop later actors, world clocks or fresh j
       })
     }
   }
-  const { tick, join, matchState: m } = await room(Scratch)
+  const { tick, join, matchState: m } = await room({ scratch: Scratch })
   const a = join('One')
   a.tap('start')
   tick(2)

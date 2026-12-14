@@ -1,10 +1,11 @@
 // One set of input, movement, action and camera integrators per connection.
 // Shared actors and pickups belong to the match, never to an individual seat.
 import { isMelee, pickupPrompt, playerActions, playerState } from '../shared/campaign.js'
+import { leapTiming, roofVisible } from '../shared/leaper.js'
 import { regain, strikeGrace } from '../shared/combat.js'
 import { move } from '../shared/navigation.js'
 import { pursuit } from '../shared/pursuit.js'
-import { carriage, collapse, focusPitch } from '../shared/motion.js'
+import { cameraEye, carriage, collapse, focusPitch } from '../shared/motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
@@ -39,7 +40,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     get alive() { return s.mode === 'playing' || s.mode === 'paused' },
     get holder() { return holder }
   }
-  let holder, jumpSpeed, lastYaw, strideDistance, fallen, rig, focus, motion, actions
+  let holder, jumpSpeed, lastYaw, strideDistance, fallen, rig, focus, motion, actions, pinOffset, pinFocus
 
   function cue(name, data) {
     rig.event(name)
@@ -69,7 +70,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
       ...playerState(), flashlight: true, mode: position ? 'playing' : 'menu', time,
       hitAt: -100, hurtAt: -100, shotAt: -100, swingAt: -100, reloadAt: -100, pickupAt: -100, pickupType: '', promptType: '',
       weaponAt: -100, shoveAt: -100, growlAt: -100, growlId: 0, killAt: -100, deathAt: -100,
-      respawnAt: respawn ? time : -100, respawnIn: 0, lowGrab: false, knifeHit: false,
+      respawnAt: respawn ? time : -100, respawnIn: 0, lowGrab: false, pinned: false, knifeHit: false,
       reloadDuration: 0, eye: 1.57, pose: {}, roll: 0, deathElapsed: 0,
       coop: true, maxPlayers: 4, teamActive: 0, teamSize: 0, teamWave: 0, teamKills: 0,
       kills: respawn ? s.kills : 0, inertia: null
@@ -78,11 +79,12 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     game.windup = holder = fallen = null
     game.nextGrowl = time + 1.1
     lastYaw = heading
-    jumpSpeed = strideDistance = 0
+    jumpSpeed = strideDistance = pinOffset = 0
     input.pressed.clear()
     input.fire = input.aim = false
     rig = carriage()
     focus = focusPitch()
+    pinFocus = focusPitch()
     motion = handMotion({ camera, state: s, survivors: { visibleThreat } })
     actions = playerActions({
       state: s, input, survivors: { attack: weapon => attack(game, weapon) }, emit: actionEvent
@@ -99,22 +101,23 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     }
   }
 
-  function grab(e) {
+  function grab(e, pin = false) {
     holder = e
     s.grabbed = true
+    s.pinned = pin
     s.lowGrab = !!e.crawling
     actions.interrupt()
     cue('grab')
     cue('enemyAttack')
-    animate(e, 'grab', s.time)
-    e.attackAt = s.time + .9
+    animate(e, pin ? 'pin' : 'grab', s.time)
+    e.attackAt = s.time + (pin ? leapTiming.firstHurt : .9)
   }
 
   function release(shove = false) {
     if (!holder) return
     const e = holder
     holder = null
-    s.grabbed = s.lowGrab = false
+    s.grabbed = s.lowGrab = s.pinned = false
     s.prompt = s.promptType = ''
     game.protectedUntil = s.time + (shove ? 1.65 : 1)
     e.attackAt = s.time + 1.99
@@ -139,6 +142,11 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     emit(holder ? 'bite' : 'swipe', feet, id)
     if (s.health === 0) {
       release()
+      if (game.windup?.leap) {
+        game.windup.leap.armed = false
+        game.windup.impact = 0
+      }
+      game.windup = null
       s.mode = 'dead'
       s.deathAt = s.time
       s.prompt = s.promptType = ''
@@ -157,7 +165,8 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
       const aim = chest(e)
       const dx = e.x - p.x, dy = aim.y - p.y, dz = e.z - p.z
       const d = hypot(dx, dy, dz)
-      if (d >= range || dx * ux + dy * uy + dz * uz < .6 * d || !clear(p, aim)) continue
+      if (d >= range || dx * ux + dy * uy + dz * uz < .6 * d) continue
+      if (!clear(p, aim) && !(e.leap && roofVisible(level, e.leap.roof, p, aim))) continue
       nearest = e
       range = d
     }
@@ -170,8 +179,10 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
       const goal = atan2(feet.x - holder.x, feet.z - holder.z)
       const delta = goal - camera.rotation.y
       camera.rotation.y += atan2(sin(delta), cos(delta)) * (1 - exp(-14 * dt))
-      const headY = holder.y + (holder.crawling ? .43 : 1.46) * holder.scale
-      camera.basePitch = focus(camera.basePitch, dt, s.lowGrab, headY - camera.position.y, distance(feet, holder))
+      if (!s.pinned) {
+        const headY = holder.y + (holder.crawling ? .43 : 1.46) * holder.scale
+        camera.basePitch = focus(camera.basePitch, dt, s.lowGrab, headY - camera.position.y, distance(feet, holder))
+      }
       if (pressed.jump) release(true)
     } else camera.basePitch = focus(camera.basePitch, dt, false, null, 0, manual)
     s.crouching = !locked && !!held.crouch
@@ -182,7 +193,7 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     const yaw = camera.rotation.y, from = { x: feet.x, z: feet.z }
     move(level, feet, (x * cos(yaw) + z * sin(yaw)) * stride, (z * cos(yaw) - x * sin(yaw)) * stride, .22)
     for (const e of enemies) {
-      if (e.hp <= 0 || (e.crawling && camera.position.y - e.y > 2.07)) continue
+      if (e.hp <= 0 || e.leap || e.drop || (e.crawling && camera.position.y - e.y > 2.07)) continue
       const d = distance(feet, e)
       if (d > .001 && d < .5) move(level, feet, (feet.x - e.x) * (.5 / d - 1), (feet.z - e.z) * (.5 / d - 1), .22)
     }
@@ -214,12 +225,19 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
         cue('land')
       }
     }
-    s.eye = damp(s.eye, s.crouching ? .94 : 1.57, 15, dt)
+    s.eye = cameraEye(s.eye, s, dt)
+    // The bridge sends the last manual tilt even while a player is pinned.
+    // Keep it intact and blend the forced view out after the shove.
+    if (s.pinned) {
+      const range = distance(feet, holder) - .488 * holder.scale
+      const dy = holder.y + .74 * holder.scale - camera.position.y
+      pinOffset = pinFocus(camera.basePitch + pinOffset, dt, true, dy, range) - camera.basePitch
+    } else pinOffset = damp(pinOffset, 0, manual && !locked ? 12 : 6.5, dt)
     const turn = atan2(sin(yaw - lastYaw), cos(yaw - lastYaw)) / max(.001, dt)
     lastYaw = yaw
     const shift = rig.update(s, dt, turn, x)
     Object.assign(camera.position, { x: feet.x, y: feet.y + s.eye + shift.height, z: feet.z })
-    camera.rotation.x = camera.basePitch + shift.pitch
+    camera.rotation.x = camera.basePitch + shift.pitch + pinOffset
     camera.rotation.z = s.roll
     camera.fov = damp(camera.fov, s.aiming ? 56 : s.running && !s.reducedMotion ? 85 : 82, 14, dt)
   }

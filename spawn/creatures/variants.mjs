@@ -5,7 +5,7 @@ import { wardrobeGeometry } from '../../shared/actors/wardrobe.js'
 
 const { min,max } = Math
 const blend=(x,y,f)=>x+(y-x)*f
-const names=['Worker','Linesman','Storm coat','Orderly','Fuel stop','Foreman','Respirator','Rail crew']
+const names=['Worker','Linesman','Storm coat','Orderly','Fuel stop','Foreman','Respirator','Rail crew','Mantle']
 
 // Spawn paints model textures but does not multiply in COLOR_0. Preserve the
 // hand-dyed vertices by packing each cloth panel into the same small RGB map.
@@ -67,9 +67,10 @@ export function variants(doc,source,append,mutant) {
   if(mutant)return
   const rig=doc.skins[0].joints.map(i=>doc.nodes[i].name)
   if(!source.scene.getObjectByName('Head'))throw Error('Expected the worker head joint')
-  const outfits=Array.from({length:7},(_,i)=>wardrobeGeometry(i+1,rig))
+  const body=source.scene.getObjectByProperty('isSkinnedMesh',true).geometry
+  const outfits=[1,2,3,4,5,6,7,9].map(style=>wardrobeGeometry(style,rig,body))
   const index=atlas(outfits,doc,append)
-  for(let style=1;style<=7;style++){
+  for(let style=1;style<=outfits.length;style++){
     const g=outfits[style-1],attributes={}
     for(const [slot,name] of Object.entries({POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',JOINTS_0:'skinIndex',WEIGHTS_0:'skinWeight'})) {
       const field=g.attributes[name]

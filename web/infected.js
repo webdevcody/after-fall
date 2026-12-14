@@ -4,6 +4,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {wardrobeGeometry} from '../shared/actors/wardrobe.js'
 import {crestGeometry} from '../shared/actors/crest.js'
 import {threatMotion} from '../shared/actors/threat-motion.js'
+import {leaperMotion} from '../shared/actors/leaper-motion.js'
 import {motionDriver,impactPhase} from '../shared/actors/infected-motion.js'
 
 const flannels = [0,0x3e525c,0x867037,0x358379,0x2e4058,0xb69b76,0x47513d,0x5e3847]
@@ -101,7 +102,7 @@ function poseRig(bones,phase,action,t) {
 
 // Shade the plaid in bind space. Its hue can change without tinting faces or
 // denim. The torn, darkened patches stick to the fabric as the skeleton moves.
-function dye(mat, mesh, actor, wounds, grain, pulse) {
+function dye(mat, mesh, actor, wounds, grain, pulse, stalker={value:0}) {
   const growth=mat.name==='Bloom'
   const colour = flannels[actor.style]
   const transform = mesh.matrixWorld.clone()
@@ -112,6 +113,7 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
     shader.uniforms.wounds = {value:wounds}
     shader.uniforms.grain3D = {value:grain}
     shader.uniforms.pulse = pulse
+    shader.uniforms.stalker = stalker
     shader.vertexShader = 'uniform mat4 feralBasis; varying vec3 feralP;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -122,7 +124,7 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
     const lights=T.ShaderChunk.lights_pars_begin.replace(
       'getDistanceAttenuation( lightDistance, spotLight.distance',
       'getDistanceAttenuation( sqrt(sqrt(pow(lightDistance,4.)+16.)), spotLight.distance')
-    shader.fragmentShader = 'uniform highp sampler3D grain3D; uniform vec3 flannel; uniform float pulse; uniform vec3 wounds[3]; varying vec3 feralP;\n'+shader.fragmentShader
+    shader.fragmentShader = 'uniform highp sampler3D grain3D; uniform vec3 flannel; uniform float pulse; uniform float stalker; uniform vec3 wounds[3]; varying vec3 feralP;\n'+shader.fragmentShader
       .replace('#include <lights_pars_begin>',lights)
       .replace('#include <map_fragment>',`
         #include <map_fragment>
@@ -132,6 +134,11 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
         float mask = smoothstep(.012,.08,dye.r-dye.g*1.38) * smoothstep(.76,.9,feralP.y)
           * (1.-smoothstep(1.37,1.5,feralP.y)) * (1.-smoothstep(.33,.46,abs(feralP.x)));
         if(flannel.r>0.) diffuseColor.rgb = mix(dye, dye*.22+flannel*dye.r*2.38,mask);
+        if(stalker>0.) {
+          float shirt = smoothstep(.74,.89,feralP.y) * (1.-smoothstep(1.38,1.496,feralP.y));
+          float value = dot(dye,vec3(.49,.32,.19));
+          diffuseColor.rgb = mix(dye*vec3(.76,.85,.89),vec3(.47,.742,.896)*value,shirt);
+        }
         diffuseColor.rgb*=.61+.47*grit+.26*mottling;
         float noise = .091*(grit-.5)+.105*(mottling-.5);
         for(int i=0;i<3;i++) {
@@ -142,7 +149,16 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.072,.0008,.0018)*(.5+dye.r),bleed*.96);
         }
       `)
-    if(!growth) return
+    if(!growth) {
+      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        #include <emissivemap_fragment>
+        // The flashlight passes below the jaw during the pin. A soft sky
+        // bounce on the forehead and cheeks keeps the contact readable.
+        float cheek=smoothstep(1.43,1.6,feralP.y)*smoothstep(.027,.128,feralP.z);
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(.39,.48,.53)*stalker*(.12+.88*cheek);
+      `)
+      return
+    }
     // Keep the growths attached to the skin without baking their textures
     // into every animation. Fine channels pulse as the mutant winds up.
     shader.fragmentShader=shader.fragmentShader
@@ -175,7 +191,7 @@ function dye(mat, mesh, actor, wounds, grain, pulse) {
 export function infectedBody(actor, model, grain, height, wardrobe, lightActor) {
   const object = model ? clone(model.scene) : emergencyRig(actor.mutant)
   const wounds = Array.from({length:3},()=>new T.Vector3(0,-8,0))
-  const bones = {}, materials = [], pulse={value:0}
+  const bones = {}, materials = [], pulse={value:0}, stalker={value:0}
   object.name = actor.kind+' '+(actor.id+1)
   object.updateMatrixWorld(true)
   object.traverse(o=>{
@@ -189,7 +205,7 @@ export function infectedBody(actor, model, grain, height, wardrobe, lightActor) 
     if(model) {
       o.material = o.material.clone()
       if(o.material.map) o.material.map.anisotropy=4
-      dye(o.material,o,actor,wounds,grain,pulse)
+      dye(o.material,o,actor,wounds,grain,pulse,stalker)
     }
     const m = o.material
     materials.push({m,base:m.emissive?.clone()})
@@ -197,6 +213,7 @@ export function infectedBody(actor, model, grain, height, wardrobe, lightActor) 
   actor.root.add(object)
   const animate=model ? motionDriver(actor,bones,model.animations,height) : null
   const specialize=model ? threatMotion(actor,bones) : null
+  const leap=model&&!actor.mutant ? leaperMotion(actor,bones) : null
   let time=actor.id*1.73, flash=0, slot=0
   const baseMesh=object.getObjectByProperty('isSkinnedMesh',true)
   const skin=baseMesh?.skeleton
@@ -205,13 +222,13 @@ export function infectedBody(actor, model, grain, height, wardrobe, lightActor) 
   // game keeps the small base GLBs and one shared geometry per silhouette.
   function dress() {
     if(!skin)return
-    const boss=actor.role==='boss',runner=actor.role==='runner'
-    const style=actor.mutant?(boss?8:0):runner?(actor.combatId%2?6:2):actor.style
+    const boss=actor.role==='boss',runner=actor.role==='runner',leaper=actor.role==='leaper'
+    const style=actor.mutant?(boss?8:0):leaper?9:runner?(actor.combatId%2?6:2):actor.style
     if(outfit)outfit.visible=!!style
     if(!style)return
     if(!wardrobe.has(style)) {
       const rig=skin.bones.map(b=>b.name)
-      wardrobe.set(style,boss?crestGeometry(rig):wardrobeGeometry(style,rig))
+      wardrobe.set(style,boss?crestGeometry(rig):wardrobeGeometry(style,rig,baseMesh.geometry))
     }
     if(outfit) {
       outfit.geometry=wardrobe.get(style)
@@ -281,12 +298,19 @@ export function infectedBody(actor, model, grain, height, wardrobe, lightActor) 
   function pose(dt,paintOnly=false) {
     const {action,elapsed,duration}=actor
     time+=dt
+    stalker.value=actor.role!=='leaper'?0:actor.hp<=0?.08:action==='pin'?1:
+      action==='pounce'?.21+.79*T.MathUtils.smoothstep(elapsed,.74,1.59):
+      action==='shove'?1-.72*T.MathUtils.smoothstep(elapsed,0,.35):.28
+    if(outfit?.visible&&actor.role==='leaper'){
+      const strength=actor.hp<=0?0:action==='pounce'?.021:.011
+      outfit.material.emissive.setRGB(.51*strength,.77*strength,strength)
+    }
     if(actor.mutant) {
       const swell=action==='lunge' ? Math.exp(-48*(elapsed/duration-impactPhase)**2) : 0
       pulse.value=(.45+.16*sin(time*3)+swell*2.3)*
         (actor.hp>0 ? 1 : 1-T.MathUtils.smoothstep(elapsed,0,1))
     }
-    if(!paintOnly) {
+    if(!paintOnly&&!leap?.()) {
       if(animate) {animate(dt);specialize()}
       else poseRig(bones,action==='walk' ? actor.gait*2*Math.PI : time*2.1,action,Math.min(1,elapsed/duration))
     }

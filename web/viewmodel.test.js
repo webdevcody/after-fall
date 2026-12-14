@@ -6,6 +6,7 @@ import {cases,caseMarks} from '../shared/case-marks.js'
 import {playerState,equipment,isMelee} from '../shared/campaign.js'
 import {createPickupModel} from '../shared/models/arena-models.js'
 import {handMotion} from '../shared/hand-motion.js'
+import {cradleWrist} from '../shared/hold-motion.js'
 
 // Exercise the actual model and camera in Node. Only painting texture pixels
 // and submitting GL calls are skipped.
@@ -81,7 +82,7 @@ function fixture(t,weapon='pistol',survivors) {
     assert.ok(miss<.001,'projected line missed by '+miss+' pixels')
     return Math.max(pixels(marker,width,height).length(),pixels(secondary,width,height).length())
   }
-  return {state,camera,frame,vm,overlay,model}
+  return {state,camera,eye,frame,vm,overlay,model}
 }
 
 for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects toward screen center through motion and zoom',t=>{
@@ -102,6 +103,40 @@ for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects 
       const dt=i===16?(id==='scatter'||id==='deagle'?.37:.24):1/60
       const offset=frame(w,h,dt)
       if(i>=105&&i<125)assert.ok(offset<.001,'zoom markers missed by '+offset+' pixels')
+    }
+  }
+})
+
+test('the whole carbine silhouette centers under the ring after raising and returning from motion',t=>{
+  const {state,camera,eye,frame,model}=fixture(t,'carbine')
+  // Sample the rendered shape itself, from the narrow section to the
+  // broad lower edge. A centered ring alone can mask a skewed foreground.
+  const sections=[12.83,15.97,18.19,21.26,22.56,24.43,26.72].map(z=>{
+    const box=new T.Box3()
+    for(const mesh of model.children){
+      const p=mesh.geometry?.attributes.position
+      if(!p)continue
+      for(let i=0;i<p.count;i++)if(Math.abs(p.getZ(i)-z)<.00001)box.expandByPoint(new T.Vector3().fromBufferAttribute(p,i))
+    }
+    assert.ok(!box.isEmpty())
+    const center=box.getCenter(new T.Vector3())
+    return [center.clone().setX(box.min.x),center.clone().setX(box.max.x)]
+  })
+  for(const [width,height] of [[1920,1080],[900,900],[660,1080],[2100,900]]){
+    for(let i=0;i<158;i++){
+      state.aiming=i>=20&&i<80||i>=105
+      state.moving=i>=52
+      state.running=i>=81&&i<97
+      camera.rotation.set(.73*Math.sin(i*.04),.02*i,.19*Math.cos(i*.09),'YXZ')
+      const marker=frame(width,height,1/60)
+      if(!(i>=70&&i<80||i>=155))continue
+      assert.ok(marker<.001)
+      for(const [a,b] of sections){
+        const left=model.localToWorld(a.clone()).project(eye)
+        const right=model.localToWorld(b.clone()).project(eye)
+        assert.ok(Math.abs(left.x+right.x)*width/4<.001,'asymmetric foreground')
+        assert.ok(Math.abs(left.y-right.y)*height/2<.001,'rolled foreground')
+      }
     }
   }
 })
@@ -130,6 +165,63 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
   state.weapon='knife'
   step(20)
   assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
+})
+
+for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs joined throughout its action',t=>{
+  const {state,vm,camera,overlay}=fixture(t,id)
+  const object=name=>overlay.getObjectByName(name)
+  const left=object('Cupped glove'),right=object('Fitted hand')
+  const cuffs=[
+    [left,new T.Vector3(...cradleWrist),object('Left sleeve')],
+    [right,new T.Vector3(3,-.47,7.16),object('Right sleeve')]
+  ]
+  const rest=left.position.clone()
+  const previous=rest.clone()
+  const duration=equipment[id].reload
+  let excursion=0
+  for(let i=0;i<=240;i++){
+    camera.aspect=i<90?16/9:i<180?2/3:21/9
+    camera.rotation.set(.56*Math.sin(i*.1),-.034*i,.077*Math.cos(i*.15),'YXZ')
+    state.aiming=i<29||i>204
+    state.crouching=i>=94&&i<155
+    state.moving=i<174
+    if(i===30)vm.event('shot',{weapon:id})
+    if(i===60)vm.event('reload',{duration})
+    if(i===210)vm.event('reloadEnd')
+    vm.update(duration/144)
+    vm.render()
+    assert.ok(left.visible&&right.visible&&!object('Support glove').visible&&!object('Grip hand').visible)
+    for(const [hand,point,sleeve] of cuffs){
+      const wrist=hand.localToWorld(point.clone())
+      const cuff=sleeve.getWorldPosition(new T.Vector3())
+      assert.ok(wrist.distanceTo(cuff)<1e-8,'visible wrist separated on frame '+i)
+    }
+    if(i<=60||i>=204)assert.ok(rest.distanceTo(left.position)<1e-8)
+    assert.ok(previous.distanceTo(left.position)<1,'hand skipped a frame at '+i)
+    excursion=Math.max(excursion,rest.distanceTo(left.position))
+    previous.copy(left.position)
+  }
+  assert.ok(excursion>(id==='scatter'?4:14))
+})
+
+test('pin braces both palms around the center, then releases back to a fitted grip',t=>{
+  const {state,vm,overlay,model}=fixture(t,'ak')
+  const left=overlay.getObjectByName('Shove left')
+  const right=overlay.getObjectByName('Shove right')
+  const hold=overlay.getObjectByName('Cupped glove')
+  const step=n=>{for(let i=0;i<n;i++)vm.update(1/60);vm.render()}
+  state.grabbed=state.pinned=true
+  vm.event('grab')
+  step(8)
+  assert.ok(left.visible&&right.visible&&!hold.visible&&!model.visible)
+  assert.ok(left.position.x<-14&&right.position.x>14&&left.position.y<right.position.y)
+  const brace=left.position.z
+  state.grabbed=state.pinned=false
+  vm.event('shove')
+  step(10)
+  assert.ok(left.position.z<brace-20)
+  step(20)
+  assert.ok(hold.visible&&model.visible&&!left.visible&&!right.visible)
 })
 
 test('world pickups are centered, small and inexpensive to draw',()=>{

@@ -9,8 +9,8 @@ export const buttons = ['start', 'pause', 'fire', 'aim', 'jump', 'sprint', 'crou
 const modes = ['menu', 'playing', 'paused', 'dead']
 const items = ['pistol', 'knife', 'scatter', 'carbine', 'ak', 'deagle', 'sword', 'sledge']
 export const stockTypes = ['', 'health', 'ammo', ...items]
-const roles = ['walker', 'mutant', 'runner', 'boss']
-const actions = ['idle', 'walk', 'lunge', 'grab', 'shove', 'hit', 'fall']
+const roles = ['walker', 'mutant', 'runner', 'boss', 'leaper']
+const actions = ['idle', 'walk', 'lunge', 'grab', 'shove', 'hit', 'fall', 'climb', 'watch', 'pounce', 'land', 'pin']
 const strikes = ['grab', 'swipeL', 'swipeR', 'maul', 'shock']
 const scalars = ['time', 'health', 'ammo', 'capacity', 'reserve', 'wave', 'waveTime', 'waveDuration',
   'waveProgress', 'score', 'kills', 'remaining', 'bestWave', 'bestScore', 'teamKills', 'teamWave',
@@ -19,7 +19,7 @@ const scalars = ['time', 'health', 'ammo', 'capacity', 'reserve', 'wave', 'waveT
 const events = ['hurtAt', 'swingAt', 'weaponAt', 'shotAt', 'shoveAt', 'hitAt', 'reloadAt', 'deathAt',
   'pickupAt', 'growlAt', 'killAt', 'respawnAt']
 const flags = ['moving', 'running', 'grounded', 'aiming', 'crouching', 'grabbed', 'lowGrab', 'reloading',
-  'flashlight', 'knifeHit', 'reducedMotion']
+  'flashlight', 'knifeHit', 'reducedMotion', 'pinned']
 const inertia = ['x', 'y', 'z', 'roll', 'low', 'alert', 'activity']
 const infected = ['id', 'x', 'y', 'z', 'vx', 'vz', 'yaw', 'hp', 'phase', 'scale', 'speed',
   'impact', 'actionAt', 'attackAt', 'until', 'severed', 'severedAt', 'severedPart', 'crawlAt',

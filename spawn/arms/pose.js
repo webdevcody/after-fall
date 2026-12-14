@@ -1,4 +1,5 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
+import {bracePose,cradlePose,cradleWrist,cupped} from '../../shared/hold-motion.js'
 import {meleePose} from '../../shared/knife-motion.js'
 
 // Native Spawn attachments have a bottom-center anchor. The baked palm
@@ -55,8 +56,9 @@ function sleeve(id,poses,focus,wrist,elbow){
   return piece
 }
 
-function supportHand(result,poses,center,rotation,id,u,shot){
+function supportHand(result,poses,center,rotation,id,u){
   const press=ease(u,.05,.17)-ease(u,.68,.83)
+  const long=cupped(id)
   let offset,angle
   if(id==='pistol'||id==='deagle'){
     const release=ease(u,.11,.36)-ease(u,.48,.619)
@@ -65,20 +67,18 @@ function supportHand(result,poses,center,rotation,id,u,shot){
     const bend=turn(0,.04+press*.19,0)
     angle=product(bend,turn(-.07+reach*.51,0,-.07+press*.11))
   }else{
-    const wide=id==='scatter',wood=id==='ak'
-    const swipe=wood?ease(u,.1,.236)-ease(u,.52,.602):ease(u,.16,.39)-ease(u,.44,.62)
-    const swell=sin(PI*ease(u,.54,.85))
-    const pulse=sin(PI*ease(shot,0,wide?.46:.112))
-    offset=[-.0292-(wood?.0586:.0424)*press-.0156*swipe,.0081+.0323*press+.0194*swell-.1684*swipe,
-      -.2671+(wide?.1072:wood?.1223:.1182)*swipe+(wide?.027:-.0037)*pulse]
-    angle=product(turn(0,0,.09+.58*press),
-      product(turn(0,-.12+.43*swipe,0),turn(-.16-.18*press,0,0)))
+    const f=cradlePose(id,u)
+    offset=[f.x*.01,f.y*.01,f.z*.01]
+    angle=product(turn(0,0,f.roll),product(turn(0,f.pitch,0),turn(f.yaw,0,0)))
   }
   const hand=localPoint(center,rotation,offset[0],offset[1]-.0689,offset[2])
   const grip=product(rotation,angle)
-  result.support=attach('support',poses.support,[0,0,0],hand,grip)
-  result.support.focus=result.focus
-  result.left=sleeve('left',poses,result.focus,localPoint(hand,grip,-.03,-.0047,.0716),[-.25,-.31,.04])
+  const key=long?'cradle':'support'
+  result[key]=attach(key,poses[key],[0,0,0],hand,grip)
+  result[key].focus=result.focus
+  const wrist=long?localPoint(hand,grip,cradleWrist[0]*.01,cradleWrist[1]*.01,cradleWrist[2]*.01):
+    localPoint(hand,grip,-.03,-.0047,.0716)
+  result.left=sleeve('left',poses,result.focus,wrist,[long?-.34:-.25,-.31,.04])
   result.right=sleeve('right',poses,result.focus,localPoint(center,rotation,.03,-.0736,.0716),[.24,-.29,.04])
 }
 
@@ -119,13 +119,16 @@ export function pose(poses,s,dt){
   const low=inertia.low*sway
   s.fpvRaised=1-low
   s.swingSway=s.swingDrive=s.swingImpact=0
+  if(s.pinned&&last.pinAt==null)last.pinAt=t
+  if(!s.pinned&&guard===0)last.pinAt=null
   if(guard>.45&&poses.shove){
     const extend=ease(shove,.02,.147)-ease(shove,.19,.345)
     const pull=1-extend
     const shake=sin(t*17)*pull
+    const pin=last.pinAt==null?0:bracePose(t-last.pinAt,extend,s.reducedMotion)
     return attach('shove',poses.shove,[0,-.03,-.58],
-      [.006*shake,-.03-.072*pull-.72*(1-ease(guard,.45,1)),-.58+.204*pull],
-      turn(0,-.12*pull,.013*shake))
+      [.006*shake,-.03-.072*pull-.72*(1-ease(guard,.45,1))-.027*pin,-.58+.204*pull+.024*pin],
+      turn(0,-.12*pull,.013*shake+.147*pin))
   }
   const base=poses[id]
   const anchor=base.pivot
@@ -179,11 +182,12 @@ export function pose(poses,s,dt){
   }
   const slope=short?.16/17.86:0
   const height=short?(.0209+.0356*slope)/Math.hypot(1,slope):wide?.0349:wood?.0379:.0515
-  const hip=(short?.0938:.1218)-inertia.alert*.027
+  const hip=(short?.0938:.1434)-inertia.alert*.027
   const target=[(hip+.0863*low+.0162*run)*sway+dx,
-    mix(short?-.0948:-.1244,-height,aim)+dy-.0427*run*sway-low*(short?.2918:.2987),
+    mix(short?-.0948:-.1157,-height,aim)+dy-.0427*run*sway-low*(short?.2918:.2987),
     mix(short?-.5013:-.474,short?-.426:-.458,aim)+(.028*run+inertia.z*.01)*sway+.052*low]
-  const orientation=align(target,(-.074-.18*run-.34*low+inertia.roll)*sway+dx*.9,
+  const restRoll=id==='carbine'?0:short?-.074:-.112
+  const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
     mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
   const rest=product(orientation,inverse(base.orientation))
   const shot=(s.shotAt??-100)<(s.weaponAt??-100)?1:t-(s.shotAt??-100)
@@ -196,10 +200,11 @@ export function pose(poses,s,dt){
   const returnBeat=sin((u-.76)*29)*sin(PI*ease(u,.76,.97))
   target[0]-=.055*tilt+.014*release
   target[1]+=.055*tilt-.034*release+.007*pulse-.73*drop
-  target[2]+=.042*kick+.061*tilt
+  // Keep the centered lower silhouette outside the lens during recovery.
+  target[2]+=.042*kick+(id==='carbine'?.042:.061)*tilt
   const action=turn(.28*tilt-.12*release,(short?.2:.14)*kick-.36*drop+.053*pulse-.12*returnBeat,
     (wide?.46:broad?.43:short?.54:-.44)*tilt+.15*release+.09*returnBeat)
   const result=attach(id,base,anchor,target,product(action,rest))
-  supportHand(result,poses,target,product(action,orientation),id,u,shot)
+  supportHand(result,poses,target,product(action,orientation),id,u)
   return result
 }

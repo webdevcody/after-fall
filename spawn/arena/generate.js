@@ -7,14 +7,14 @@ import {createTown} from '../../shared/arena/town.js'
 import {sidewalks} from '../../shared/arena/town/road.js'
 
 function layoutFor(level){
-  const {bounds,spawn,spawnPoints,landmarks,lights}=level
+  const {bounds,spawn,spawnPoints,rooftops,landmarks,lights}=level
   const walls=level.walls.filter(([a,b,c,d])=>c>bounds[0]&&d>bounds[1]&&a<bounds[2]&&b<bounds[3])
   const obstacles=level.obstacles.filter(([x,z,r])=>Math.abs(x)<bounds[2]+r&&Math.abs(z)<bounds[3]+r)
     .map(([x,z,r,h])=>[x,z,r,h??5])
   const pickups=level.pickups.map(p=>({...p,floorY:level.height(p.x,p.z)}))
   const floors=sidewalks.map(([side,a,b])=>[side<0?-13.97:3.94,a,side<0?-3.94:13.97,b,.128])
   floors.push([-17.5,5,-12.3,15,.07])
-  const layout={bounds,spawn,spawnPoints,pickups,obstacles,walls,floors,landmarks,lights}
+  const layout={bounds,spawn,spawnPoints,pickups,obstacles,walls,floors,rooftops,landmarks,lights}
   return JSON.parse(JSON.stringify(layout,(k,v)=>typeof v==='number'?Math.round(v*10000)/10000:v))
 }
 
