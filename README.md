@@ -2,6 +2,11 @@
 
 Survive the night around a rain-soaked rural gas station. Cut through the market, circle behind the pharmacy and cross the forecourt to keep the infected at a distance. This is a single-player desktop browser game.
 
+## Choose a target
+
+- **Standalone web** runs in a desktop browser and can be served from your own domain. Use the instructions below. No Spawn account or editor token is required.
+- **Spawn** uses a separate native player, renderer and build. [Read the authoring guide](spawn/README.md) for the shared source, offline package checks, developer sync and platform differences. A GitHub push never publishes a Spawn world.
+
 ## Run the game
 
 Use Node.js 22 or newer and a WebGL 2 browser. From the repository root, run:

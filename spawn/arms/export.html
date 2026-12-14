@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hollow Creek first-person models</title>
+<p>Preparing models…</p>
+<script type="module">
+  import {exportArms} from './generate.js'
+  const {files,poses}=await exportArms()
+  document.querySelector('p').textContent='Download the models and matching camera offsets together.'
+  files['poses.json']=JSON.stringify(poses,null,2)+'\n'
+  for(const [name,body] of Object.entries(files)){
+    const a=document.createElement('a')
+    a.textContent=a.download=name
+    a.href=URL.createObjectURL(new Blob([body],{type:name.endsWith('.glb')?'model/gltf-binary':'application/json'}))
+    document.body.append(a,document.createElement('br'))
+  }
+</script>

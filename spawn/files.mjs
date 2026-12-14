@@ -1,0 +1,30 @@
+import { readFile, realpath } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { asset } from './api.mjs'
+import { SpawnError } from './auth.mjs'
+
+export const root = fileURLToPath(new URL('../', import.meta.url))
+const allowed = /^(?:spawn\/(?:arena\/town\.glb|arms\/(?:pistol|knife|free|shove|support|left|right|(?:carbine|scatter)(?:-world)?)\.glb|audio\/[a-z]+\.mp3)|(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb)$/
+
+export async function projectFile(path) {
+  const local = join(root, path)
+  if (!local.startsWith(root) || await realpath(local) !== local) throw new SpawnError('Invalid source path or symlink.')
+  const bytes = await readFile(local)
+  if (/\b(?:sak|sbk)_[0-9a-zA-Z_-]{12,}|PRIVATE KEY-----/.test(bytes.toString('latin1'))) {
+    throw new SpawnError('A project file contains credential-like data. No upload.')
+  }
+  return bytes
+}
+
+export async function media(path) {
+  if (!allowed.test(path)) throw new SpawnError('Unrecognized asset in Spawn project.')
+  const bytes = await projectFile(path)
+  if (path.endsWith('.glb') && (bytes.toString('ascii', 0, 4) !== 'glTF' ||
+      bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length)) {
+    throw new SpawnError('Invalid GLB asset.')
+  }
+  if (path.endsWith('.mp3') && bytes.toString('ascii', 0, 3) !== 'ID3' &&
+      (bytes[0] !== 255 || (bytes[1] & 224) !== 224)) throw new SpawnError('Invalid MP3 asset.')
+  return asset(path, bytes)
+}
