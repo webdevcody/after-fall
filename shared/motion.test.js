@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {carriage,collapse,focusPitch} from './motion.js'
+import {carriage,collapse,focusPitch,cameraEye} from './motion.js'
 
 const runner=()=>({speed:5.1,running:true,grounded:true,exertion:1,breathPhase:1})
 
@@ -69,5 +69,22 @@ test('ankle holds frame a low attacker and return smoothly unless the player int
     assert.equal(track(pitch,1/fps,false,null,0),pitch)
     for(let i=0;i<fps;i++)pitch=track(pitch,1/fps,false,-1.24,.54)
     assert.ok(pitch>-.60)
+  }
+})
+
+test('pin camera settles at face level and returns to the selected posture at different frame rates',()=>{
+  for(const fps of [15,30,60,120]){
+    for(const crouching of [true,false]){
+      const origin=crouching?.94:1.57
+      let eye=origin
+      for(let i=0;i<fps/3;i++){
+        const next=cameraEye(eye,{pinned:true,crouching},1/fps)
+        assert.ok(next>=.60&&next<=eye)
+        eye=next
+      }
+      assert.ok(Math.abs(eye-.60)<.002)
+      for(let i=0;i<fps;i++)eye=cameraEye(eye,{pinned:false,crouching},1/fps)
+      assert.ok(Math.abs(eye-origin)<.001)
+    }
   }
 })

@@ -52,6 +52,12 @@ export function collapse(start,ground,t,reduced){
   }
 }
 
+export function cameraEye(eye,state,dt){
+  // Pinned players drop toward the pavement. The feet remain the collision anchor.
+  const target=state.pinned?.60:state.crouching?.94:1.57
+  return damp(eye,target,state.pinned?20:15,dt)
+}
+
 // A low grab pulls the view down to the crawler's face. Return to the
 // previous pitch on release, letting the player's first look take priority.
 export function focusPitch(){

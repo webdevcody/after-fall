@@ -34,7 +34,7 @@ export function optics(renderer,camera,frame,screen){
       float value=elapsed<0.?target:mix(old,target,1.-exp(-elapsed*rate));
       gl_FragColor=vec4(value,0.,0.,1.);
     }`)
-  let mode,lastYaw,lastPitch,lastRoll
+  let mode,lastYaw,lastPitch,lastRoll,pinTime=0
   function expose(s,dt){
     meter.material.uniforms.elapsed.value=!mode||mode==='menu'&&s.mode==='playing'?-1:s.mode==='paused'?0:dt
     renderer.setRenderTarget(write)
@@ -100,6 +100,8 @@ export function optics(renderer,camera,frame,screen){
     if(s.mode!==mode||s.reducedMotion||!dt)v.set(0,0,0)
     else v.set((y-lastYaw)/camera.aspect,lastPitch-x,z-lastRoll)
       .multiplyScalar(lens.shutter/Math.max(dt,.005)).clampLength(0,lens.trail)
+    pinTime=s.pinned?.25:Math.max(0,pinTime-dt)
+    v.multiplyScalar(1-3*pinTime)
     lastYaw=y
     lastPitch=x
     lastRoll=z

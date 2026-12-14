@@ -4,6 +4,7 @@ export function scheduledKind(kind, wave, entry) {
   if (wave < 2) return kind
   const bossWave = wave % 4 === 0
   if (bossWave && entry === 0) return 'boss'
+  if (wave >= 5 && entry % (wave < 8 ? 20 : 16) === 1) return 'leaper'
   const cycle = wave < 4 ? 6 : wave < 8 ? 5 : 4
   const offset = bossWave ? 2 : 0
   return entry >= offset && (entry - offset) % cycle === 0 ? 'runner' : kind
@@ -16,6 +17,10 @@ export function threatProfile(kind, wave = 1, serial = 0, teammates = 0, random 
   // replaying a room and the serial keeps two neighbouring runners distinct.
   const speed = (random() - .5) * .288
   const scale = .965 + .07 * random()
+  if (role === 'leaper') {
+    return { role, mutant: false, hp: 76, scale: .98,
+      speed: 1.56 + speed, damageScale: 1, points: 185 }
+  }
   if (role === 'boss') {
     const allies = Math.max(0, Math.min(3, teammates))
     const tier = Math.max(0, Math.min(4, Math.floor(wave / 4) - 1))

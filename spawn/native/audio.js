@@ -1,6 +1,6 @@
 import { sound } from 'lib/sound'
 import { createPulse } from '../../shared/trauma.js'
-import { cueGain, pickupCue, equipmentPitch, impactCue } from '../../shared/cues.js'
+import { cueGain, pickupCue, equipmentPitch, impactCue, rooftopSounds } from '../../shared/cues.js'
 
 // Keep all playback on Spawn's game bus. The engine places street sounds in
 // space 1, including its own wall attenuation, while the recorder stays dry.
@@ -19,6 +19,10 @@ const clips = {
   arrival: '@asset:spawn/audio/arrival.mp3',
   windup: '@asset:spawn/audio/windup.mp3',
   shock: '@asset:spawn/audio/shock.mp3',
+  scrabble: '@asset:spawn/audio/scrabble.mp3',
+  perch: '@asset:spawn/audio/perch.mp3',
+  pounce: '@asset:spawn/audio/pounce.mp3',
+  slam: '@asset:spawn/audio/slam.mp3',
   ambience: '@asset:spawn/audio/ambience.mp3',
   breath: '@asset:spawn/audio/breath.mp3',
   struggle: '@asset:spawn/audio/struggle.mp3',
@@ -52,6 +56,10 @@ const levels = {
 const pending = new Map()
 const voices = []
 const pulse = createPulse()
+const roof = rooftopSounds((name, gain, rate, source) => {
+  const voice = play(name, gain, rate, source)
+  return () => voice.stop(.018)
+})
 const allies = []
 let current, mode, wind, lungs, struggle, reload, heart, local, wave
 let boss, windup, swinging, warned, rushing, rushVoice
@@ -76,6 +84,7 @@ function play(name, gain, rate = 1, source, loop = false) {
 }
 
 function stopAll() {
+  roof.reset()
   for (const voice of voices) voice.stop(.022)
   voices.length = 0
   wind?.stop(.045)
@@ -108,7 +117,13 @@ function localEvents(game) {
     if (heavy) pending.delete('knife')
     audio(heavy ? s.weapon : 'knife')
   }
-  if (occurred(s,prior,'shoveAt',now)) audio('shove')
+  if (occurred(s,prior,'shoveAt',now)) {
+    if (prior.pinned) {
+      pending.delete('shove')
+      play('shove',levels.shove,.76)
+    } else audio('shove')
+  }
+  prior.pinned = s.pinned
   if (occurred(s,prior,'reloadAt',now)) audio('reload')
   const change = occurred(s,prior,'weaponAt',now)
   if (occurred(s,prior,'pickupAt',now)) {
@@ -198,6 +213,16 @@ function contact(game) {
   let threat, swipe, nearest, closest = 8, attackDistance = 12, swipeDistance = 12
   let giant, runner, nearestRush = 14, activeRush = false
   for (const actor of game.enemies) {
+    if (actor.role === 'leaper') {
+      // A timed-out perch returns to the street with no attack. Neither
+      // that dismount nor a late join should replay the rooftop warning.
+      const disarmed = actor.action === 'pounce' && !(actor.impact > 0)
+      if (actor.hp <= 0 || actor.action === 'hit' || actor.action === 'fall' || disarmed) {
+        roof.cancel(actor.id)
+      } else if (warned && actor.actionAt > lastTime && actor.actionAt <= s.time && s.time-actor.actionAt < .24) {
+        roof.offer(actor.action, actor.id, actor, game.feet)
+      }
+    }
     if (actor.hp <= 0) continue
     if (actor.role === 'boss') giant = actor
     if (actor.role === 'runner') {
@@ -262,6 +287,7 @@ function contact(game) {
     rushVoice = play('rush',cueGain.rush,1,runner)
     play('attack',.25,1.39,runner)
   }
+  roof.flush(s.time)
   warned = true
   if (threat && s.time >= nextAttack) {
     play('attack', .46, threat.role === 'runner' ? 1.26 : threat.mutant ? .72 : 1.09, threat)

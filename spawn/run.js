@@ -3,6 +3,7 @@
 import { director, maxEnemies, pointsForKill, spawnPicker, waveAt, waveBonus } from '../shared/director.js'
 import { attackProfile, attackStyle, strikeLands } from '../shared/combat.js'
 import { canShock, runnerPace, shock, shockDamage, threatProfile } from '../shared/threats.js'
+import { advanceDrop, advanceLeap, beginDrop, beginLeap, leapTiming, roofEntries, roofVisible } from '../shared/leaper.js'
 import { move, visible } from '../shared/navigation.js'
 import { animate, chest, createSeat, distance } from './seat.js'
 import { contact } from './contact.js'
@@ -49,7 +50,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
   function picker(g) {
     return spawnPicker({
       level, camera: g.camera, state: g.state, visible: clear,
-      survivors: { spawn, recycle: (x, z, kind) => spawn(x, z, kind, true) }
+      survivors: { spawn, rooftop, recycle: (x, z, kind) => spawn(x, z, kind, true) }
     }, random)
   }
 
@@ -102,9 +103,14 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
 
   function disconnect(id, g) {
     g.release()
+    g.windup = null
     for (const e of enemies) if (e.targetId === id) {
       e.targetId = 0
-      if (e.action === 'lunge') {
+      if (e.leap) {
+        e.leap.targetId = 0
+        e.leap.armed = false
+        e.impact = 0
+      } else if (e.action === 'lunge') {
         animate(e, 'idle', time)
         e.attackAt = time + .5
       }
@@ -112,14 +118,23 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     players.delete(id)
   }
 
-  function spawn(x, z, kind, recycle = false) {
+  function rooftop(recycle) {
+    const occupied = enemies.filter(e => e.leap).map(e => e.leap.roof)
+    if (occupied.length >= (living.length > 1 ? 2 : 1)) return false
+    for (const roof of roofEntries(level, living.map(g => g.feet), occupied)) {
+      if (spawn(roof.base[0], roof.base[2], 'leaper', recycle, roof)) return true
+    }
+    return false
+  }
+
+  function spawn(x, z, kind, recycle = false, roof = null) {
     if (enemies.some(e => e.hp > 0 && hypot(e.x - x, e.z - z) < .8)) return false
     let closest, range = Infinity
     const point = { x, y: height(x, z) + 1.3, z }
     for (const g of living) {
       const d = distance(g.feet, point), yaw = g.camera.rotation.y
-      if (d < 6.5) return false
-      if (arrivals >= 3 && (d < 10 || recycle) &&
+      if (d < (roof ? 5.7 : 6.5)) return false
+      if (!roof && arrivals >= 3 && (d < 10 || recycle) &&
           (g.feet.x - x) * sin(yaw) + (g.feet.z - z) * cos(yaw) > .48 * d &&
           clear(g.camera.position, point)) return false
       if (d < range) { closest = g; range = d }
@@ -141,6 +156,14 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       yaw: atan2(closest.feet.x - x, closest.feet.z - z), variant: phase < 3.14 ? '' : '2',
       targetId: closest.id, style: 'grab', attempts: 0, resolved: false, deathAt: -100,
       hitAt: -100, hitCount: 0, hitX: 0, hitY: 0, hitZ: 0, hitPart: 0, hitBy: 0
+    }
+    if (roof) {
+      e.leap = beginLeap(roof)
+      e.y = roof.base[1]
+      e.yaw = e.leap.yaw
+      e.targetId = 0
+      animate(e, 'climb', time, leapTiming.climb)
+      emit('leaperClimb', chest(e), 0, e.id)
     }
     enemies.push(e)
     if (e.role === 'boss') emit('bossArrival', chest(e), closest.id, e.id)
@@ -191,10 +214,11 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     const { camera, state: s } = game
     const melee = isMelee(weapon), wide = weapon === 'scatter'
     const hits = new Map(), p = camera.position
+    const visibleHit = (e, point) => clear(p, point) || (e.leap && roofVisible(level, e.leap.roof, p, point))
     if (melee) {
       const swept = meleeContacts(enemies, weapon, (e, reach) => {
         const hit = contact(e, p, camera.rotation.y, camera.rotation.x, time, true, reach)
-        return hit && clear(p, hit.point) ? hit : null
+        return hit && visibleHit(e, hit.point) ? hit : null
       })
       for (const [e, hit] of swept) hits.set(e, { ...hit, count: 1 })
     }
@@ -206,7 +230,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       for (const e of enemies) {
         if (e.hp <= 0) continue
         const hit = contact(e, p, yaw, pitch, time, false)
-        if (!hit || hit.distance >= (nearest?.distance ?? 70) || !clear(p, hit.point)) continue
+        if (!hit || hit.distance >= (nearest?.distance ?? 70) || !visibleHit(e, hit.point)) continue
         nearest = hit
         candidate = e
       }
@@ -234,6 +258,13 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       // Free a grabbed teammate before reacting so the release cannot
       // overwrite a stagger or a death animation.
       if (!armored) detach(e)
+      if (e.leap) {
+        emit('leaperCancel', chest(e), e.targetId, e.id)
+        e.drop = beginDrop(level, e.leap, e)
+        e.leap = null
+        e.impact = 0
+        e.attackAt = time + e.drop.duration + .9
+      }
       if (e.role === 'runner') {
         e.rushAt = -100
         e.rushReady = time + 1.45
@@ -246,7 +277,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         if (dropped) {
           e.crawling = true
           e.crawlAt = s.time
-          e.attackAt = s.time + 1.02
+          e.attackAt = max(e.attackAt, s.time + 1.02)
         }
       }
       s.hitAt = s.time
@@ -263,7 +294,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         emit('kill', hit.point, game.id, e.id)
       } else {
         if (!armored) {
-          animate(e, 'hit', time, dropped ? .87 : e.mutant ? .31 : .37)
+          animate(e, 'hit', time, max(e.drop ? e.drop.duration + .21 : 0, dropped ? .87 : e.mutant ? .31 : .37))
           if (e.role === 'boss') e.braceUntil = time + 1.35
         }
         emit('hit', hit.point, game.id, e.id)
@@ -309,7 +340,52 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     else g.hurt(Math.round(attackProfile(e.style, e.mutant).damage * e.damageScale))
   }
 
+  function traverse(e, dt) {
+    const l = e.leap
+    const candidates = living.filter(g => g.alive).map(g => ({
+      id: g.id, feet: g.feet,
+      ready: !g.holder && (!g.windup || g.windup === e) && time >= g.protectedUntil
+    }))
+    const action = advanceLeap(level, l, dt, e, candidates)
+    e.yaw = l.yaw
+    e.targetId = l.targetId
+    const g = players.get(e.targetId)
+    if (e.action === 'pounce' && !l.armed && e.impact > 0) {
+      detach(e)
+      e.impact = 0
+      emit('leaperCancel', chest(e), e.targetId, e.id)
+    }
+    if (e.action === action) return
+    if (action === 'watch') {
+      animate(e, action, time, leapTiming.watch)
+      emit('leaperWatch', chest(e), e.targetId, e.id)
+    } else if (action === 'pounce') {
+      animate(e, action, time, leapTiming.pounce)
+      if (l.armed && g) {
+        g.windup = e
+        e.impact = e.until
+        emit('leaperPounce', chest(e), g.id, e.id)
+      }
+    } else {
+      detach(e)
+      e.leap = null
+      e.impact = 0
+      emit('leaperLand', chest(e), e.targetId, e.id)
+      if (action === 'pin' && g?.alive) g.grab(e, true)
+      else {
+        animate(e, 'land', time, leapTiming.land)
+        e.attackAt = e.until + .6
+      }
+    }
+  }
+
   function chase(e, dt) {
+    if (e.leap) return traverse(e, dt)
+    if (e.drop) {
+      if (advanceDrop(e.drop, dt, e)) e.drop = null
+      return
+    }
+    if (e.action === 'land' && time < e.until) return
     if (e.hp <= 0 || ((e.action === 'hit' || e.action === 'shove') && time < e.until)) {
       move(level, e, e.vx * dt, e.vz * dt, .26)
       const drag = exp(-(e.action === 'shove' ? 3.8 : 7) * dt)
@@ -347,7 +423,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     if ((slam || d < 1.3 * e.scale) && !g.holder && !g.windup && time >= e.attackAt &&
         time >= g.protectedUntil && clear(chest(e), camera.position)) {
       let style = slam ? 'shock' : attackStyle(e.id, e.attempts, e.crawling)
-      if (style === 'grab' && (e.role === 'runner' || e.role === 'boss')) style = 'maul'
+      if (style === 'grab' && (e.role === 'runner' || e.role === 'boss' || e.role === 'leaper')) style = 'maul'
       if ((e.severed & 3) === 3) style = 'maul'
       else if (style === 'swipeL' && (e.severed & 1)) style = 'swipeR'
       else if (style === 'swipeR' && (e.severed & 2)) style = 'swipeL'
@@ -382,7 +458,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       const before = e.rushAt
       const lane = Math.abs(turn) < .5 && target.x === feet.x && target.z === feet.z &&
         clear(chest(e), camera.position) && !enemies.some(other =>
-          e !== other && other.hp > 0 && distance(e, other) < 1.15 &&
+          e !== other && other.hp > 0 && !other.leap && !other.drop && distance(e, other) < 1.15 &&
           (other.x - e.x) * sin(e.yaw) + (other.z - e.z) * cos(e.yaw) > 0)
       speed = runnerPace(e, time, d, lane)
       if (before !== e.rushAt) emit('runnerRush', chest(e), g.id, e.id)
@@ -391,7 +467,7 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
     const heading = angle + .17 * stagger
     let dx = sin(heading) * step, dz = cos(heading) * step
     for (const other of enemies) {
-      if (other === e || other.hp <= 0) continue
+      if (other === e || other.hp <= 0 || other.leap || other.drop) continue
       const gap = distance(e, other)
       if (gap < .7) {
         const separate = (.7 - gap) * min(.5, 9 * dt) / max(.001, gap)

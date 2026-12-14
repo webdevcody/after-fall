@@ -46,11 +46,11 @@ function grain(type) {
         value += weave+grid
         rough = 232+22*n
       } else if (type==='timber') {
-        const wave=sin(tau*(x/8+.74*a+.18*b+.14*sin(y*tau/128)))
+        const wave=sin(tau*(x/16+1.2*a+.27*b+.13*sin(y*tau/128)))
         const dark=Math.pow(.5+.5*wave,6)
         const fibre=field[x]*.56+.44*n
-        value=151+63*fibre+37*a-60*dark
-        rough=132+65*c+18*n-38*dark
+        value=138+89*fibre+46*a-104*dark
+        rough=101+65*c+18*n-21*dark
         h=111+22*fibre-36*dark
       } else if (steel) {
         value += field[y]*34 - 16
@@ -238,7 +238,7 @@ function digit(part, path, radius, thumb=false) {
 }
 
 // The off hand opens out as the player switches to the blade.
-export function glove(m,left=false,open=false,spread=false) {
+export function glove(m,left=false,open=false,spread=false,wrapped=false) {
   const hand = new Part(m)
   hand.add(loft([
     [-3.5,2.5,-.3,.1,.2],[-3,2.72,-.2,1.27,3.48],[-1.8,2.92,-.18,1.75,4.25],
@@ -251,7 +251,8 @@ export function glove(m,left=false,open=false,spread=false) {
     [5.65,2.06,-.87,2.83,3.1],[7.7,2.8,-.63,1.72,2.86]
   ]),'rubber',tint[1])
   for (let i=0;i<4;i++) {
-    const h = 2.93 - i*2.03, w = [1.13,1.11,1.04,.96][i]
+    const h = wrapped?2.82-i*1.93:2.93-i*2.03
+    const w = wrapped?[1.19,1.19,1.16,1.07][i]:[1.13,1.11,1.04,.96][i]
     const z = -.34 + [.1,-.35,-.08,.68][i]
     const path = spread ? [
       [3.47,h,.1],[3.35,h*1.06,-2.2],[3.02,h*1.24,z-5.92],[2.47,h*1.4,z-8.16+i*.37],
@@ -263,6 +264,19 @@ export function glove(m,left=false,open=false,spread=false) {
       [3.25,h,.21],[2.91,h,z-1.7],[2.32,h,z-2.84],[.8,h-.1,z-3.27],
       [-1.25,h-.13,z-3.11],[-2.12,h-.15,z-2.46],[-2.26,h-.18,z-.98],[-2.16,h-.22,z+.65]
     ]
+    if(wrapped){
+      // A firmer palm silhouette. Vary the compression in the soft pads
+      // across the knuckles, instead of repeating four identical tubes.
+      path[6][0]= -2.45+i*.047
+      path[7][0]= -2.19+i*.058
+      path[7][2]=z+1.41-i*.093
+      const x=-3.39+i*.081
+      hand.line('fabric',0x776948,[[x+.43,h+.48,z-2.42],[x+.06,h+.54,z-1.64],
+        [x,h+.56,z-.66],[x+.11,h+.45,z+.13]],.059)
+      hand.box('rubber',tint[2],[x+.13,h-.19,z-1.06],[.38,1.05,1.49],.17,[.01,.04,.12])
+      for(let k=0;k<3;k++)hand.box('rubber',0x565244,[x-.05,h-.21,z-1.51+.42*k],
+        [.18,.72,.17],.057,[.01,.04,.12])
+    }
     digit(hand,path,w)
     if(spread){
       // Stitched fingertip reinforcements continue over the distal joint.
@@ -317,6 +331,60 @@ export function glove(m,left=false,open=false,spread=false) {
   const group = hand.build()
   if (left) group.scale.x = -1
   return group
+}
+
+// A second left-hand form for long silhouettes. Curled finger lengths
+// differ around the palm and converge into one softly padded wrist.
+export function cradleGlove(m){
+  const hand=new Part(m)
+  const skin=0x4e4739,patch=0x373831,stitch=0xb59364
+  hand.add(loft([
+    [-5.41,-2.01,-3.16,.09,.12],[-4.94,-2.28,-3.01,.93,1.18],
+    [-4.25,-2.54,-2.99,1.39,1.65],[-2.36,-2.66,-3.15,1.91,1.84],
+    [.08,-2.75,-3.3,2.29,2.09],[2.55,-3.17,-3.31,2.49,2.42],
+    [4.71,-3.93,-3.08,2.63,2.87],[6.05,-4.31,-3.16,2.79,3.21],
+    [7.61,-4.44,-3.41,2.81,3.34],[8.79,-4.59,-3.57,1.8,2.76],
+    [9.57,-4.67,-3.71,.08,.06]
+  ],24,.053),'rubber',skin)
+  // Soft leather web over the inner palm.
+  hand.add(loft([
+    [-3.69,-3.09,-1.22,.15,.14],[-2.37,-3.51,-1.06,.91,1.5],
+    [-.35,-3.89,-.61,1.33,2.26],[2.39,-4.22,-.94,1.51,2.35],
+    [4.8,-4.22,-1.26,1.84,2.43],[6.7,-4.21,-1.84,1.57,1.77],
+    [7.98,-4.28,-2.6,.23,.33]
+  ],20,.047),'rubber',patch)
+  const lengths=[1.06,1.09,.98,.89]
+  for(let j=0;j<4;j++){
+    const z=-3.68+j*2.1,short=j===3?.58:0
+    digit(hand,[[-2.94,-3.52,z+.31],[-1.38,-3.78,z+.13],[.36,-3.31,z-.11],
+      [1.76,-3.04,z-.28],[2.97,-1.96,z-.3],[3.37,-.62,z-.19],
+      [3.32,.69-short,z],[3.04,1.53-short,z+.16]],lengths[j])
+    hand.box('rubber',tint[1],[-.27,-4.32,z],[2.73,.82,1.66],.37,[0,.19,.16])
+    for(let j=-1;j<=1;j++)hand.box('rubber',patch,[-.23+j*.6,-4.75+j*.12,z],[.36,.28,1.39],.13,[0,.12,.18])
+    hand.line('fabric',0x716145,[[1.6,-3.99,z],[2.97,-3.38,z-.26],
+      [3.85,-2.45,z-.26],[4.2,-1.03,z-.17]],.067)
+  }
+  // Thumb and overlapping hide folds form a visible, continuous contact.
+  digit(hand,[[-4.51,-2.04,5.58],[-4.84,-.47,4.01],[-4.68,1.37,2.11],
+    [-4.08,2.16,-.24],[-3.5,2.49,-2.11],[-3.22,2.54,-3.84],
+    [-2.89,2.41,-5.29]],1.3,true)
+  hand.line('fabric',0x806e4f,[[-5.72,.45,3.29],[-5.59,1.48,1.92],[-5.19,2.49,-.21],
+    [-4.51,2.94,-2.16],[-4.09,2.98,-4.27]],.081)
+  hand.line('rubber',tint[1],[[-4.84,-2.21,-3.16],[-5.53,-1.84,-.31],[-5.97,-1.32,1.89],
+    [-6.18,-1.37,3.76],[-6.31,-2.76,5.9]],.19)
+  for(let i=0;i<12;i++){
+    const z=-1.46+i*.57
+    hand.box('fabric',stitch,[-5.64-.17*z,-1.54-.026*z,z],[.14,.087,.29],.036,[.03,-.15,.12])
+  }
+  hand.box('fabric',0x615b46,[-6.27,-3.51,3.84],[.64,3.63,4.66],.33,[.26,-.26,.09])
+  hand.box('rubber',tint[1],[-6.58,-3.53,3.65],[.43,2.53,3.74],.21,[.26,-.26,.09])
+  for(let i=0;i<4;i++){
+    hand.box('fabric',i===3?0x92784d:0x565343,[-6.62-.2*i,-3.27-.22*i,2.48+i*.77],
+      [.21,1.92,.38],.1,[.26,-.26,.09])
+  }
+  const glove=hand.build()
+  glove.name='Cupped glove'
+  return glove
 }
 
 export function sleeve(m,side) {

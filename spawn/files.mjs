@@ -12,7 +12,7 @@ const allowed = [
   /^spawn\/interface\/afterfall\.png$/,
   /^spawn\/allies\/responder\.glb$/,
   /^spawn\/arena\/town\.glb$/,
-  /^spawn\/arms\/(?:free|shove|support|left|right|(?:pistol|knife|carbine|scatter|sword|sledge|ak|deagle)(?:-world)?)\.glb$/,
+  /^spawn\/arms\/(?:free|shove|cradle|support|left|right|(?:pistol|knife|carbine|scatter|sword|sledge|ak|deagle)(?:-world)?)\.glb$/,
   /^spawn\/audio\/[a-z]+\.mp3$/,
   /^(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb$/
 ]

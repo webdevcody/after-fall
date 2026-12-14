@@ -9,7 +9,8 @@ export const schema = {
   horizontal: 'f32', forward: 'f32', heading: 'f32', pitch: 'f32', reduced: 'bool',
   pulse: 'u32', extra: 'u32', down: 'u16', session: 'u32', heartbeat: 'u16',
   mode: ['menu', 'playing', 'paused', 'dead'], health: 'f32', ammo: 'u8', aiming: 'bool',
-  heldItem: ['pistol', 'knife', 'scatter', 'carbine', 'ak', 'deagle', 'sword', 'sledge'], reloading: 'bool', grabbed: 'bool',
+  heldItem: ['pistol', 'knife', 'scatter', 'carbine', 'ak', 'deagle', 'sword', 'sledge'],
+  reloading: 'bool', grabbed: 'bool', pinned: 'bool',
   remaining: 'u8', wave: 'u32', kills: 'u32', score: 'u32', bestScore: 'u32', bestWave: 'u32',
   teamSize: 'u8', teamActive: 'u8', teamKills: 'u32', respawnIn: 'f32'
 }

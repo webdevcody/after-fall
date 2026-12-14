@@ -1,3 +1,4 @@
+import {rooftopSites} from './town/rooftops.js'
 import {practicals} from './town/practicals.js'
 import {passage,rubble} from './town/ruins.js'
 import {lanes} from './town/lanes.js'
@@ -55,6 +56,7 @@ export async function createTown({scene,camera}){
   return {
     spawn:[1.15,22.82,.245],menu:[.35,23.92,.995,.075],height,
     obstacles:kit.obstacles,walls:kit.walls,bounds:[-21,-25,21,25],
+    rooftops:rooftopSites(height),
     landmarks:kit.landmarks,
     lights:kit.lamps.map(({sprite,power,range,mode,beam})=>{
       const {x,y,z}=sprite.position

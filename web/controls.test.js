@@ -1,17 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { PerspectiveCamera } from 'three'
 import { controls } from './controls.js'
 
-test('Option and alternate aim support movement, overlapping mouse input, menus and focus loss', t => {
-  const browser = new EventTarget(), canvas = new EventTarget()
-  const input = { keys: new Set(), pressed: new Set(), aim: false }
-  const state = { mode: 'menu' }
+function mockBrowser(t) {
+  const browser = new EventTarget()
   globalThis.document = new EventTarget()
   globalThis.addEventListener = browser.addEventListener.bind(browser)
   t.after(() => {
     delete globalThis.document
     delete globalThis.addEventListener
   })
+  return browser
+}
+
+test('Option and alternate aim support movement, overlapping mouse input, menus and focus loss', t => {
+  const browser = mockBrowser(t), canvas = new EventTarget()
+  const input = { keys: new Set(), pressed: new Set(), aim: false }
+  const state = { mode: 'menu' }
   controls({
     input, state, renderer: { domElement: canvas }, emit() {},
     action(name) { if (name === 'pause') state.mode = 'paused' }
@@ -44,4 +50,54 @@ test('Option and alternate aim support movement, overlapping mouse input, menus 
   assert.equal(input.aim,false)
   assert.equal(input.keys.size,0)
   assert.equal(state.mode,'paused')
+})
+
+test('a pin or ordinary grab consumes one fresh Space press without jumping', t => {
+  const browser = mockBrowser(t)
+  const camera = new PerspectiveCamera()
+  const input = { keys: new Set(), pressed: new Set() }
+  const state = { mode: 'playing', sensitivity: 1, reducedMotion: true }
+  const events = []
+  const control = controls({
+    input, state, camera, renderer: { domElement: new EventTarget() },
+    level: { height: () => 0 }, move() {}, emit: name => events.push(name),
+    survivors: {
+      blockPlayer() {},
+      grabber: () => ({ x: 0, z: -1, y: 0 }),
+      grabFocus: () => ({ x: 0, z: state.pinned ? -.31 : -1, y: state.pinned ? .7 : .5 }),
+      shove() {
+        events.push('shove')
+        state.grabbed = state.pinned = false
+      }
+    }
+  })
+  function space(type, repeat = false) {
+    browser.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code: 'Space', repeat }))
+  }
+  for (const pinned of [true, false]) {
+    events.length = 0
+    control.spawn([0, 0, 0], .22)
+    state.grabbed = true
+    state.pinned = pinned
+    for (let i = 0; i < 30; i++) control.update(1 / 60)
+    // The pin lowers the eye beneath the face. Ordinary grabs stay upright.
+    assert.ok(Math.abs(camera.position.y - (pinned ? .6 : 1.57)) < .01)
+    assert.equal(camera.rotation.x > .3, pinned)
+    space('keydown')
+    control.update(1 / 60)
+    assert.equal(input.pressed.has('Space'), false)
+    for (let i = 0; i < 60; i++) {
+      space('keydown', true)
+      control.update(1 / 60)
+      assert.ok(state.grounded)
+    }
+    assert.equal(events.filter(name => name === 'shove').length, 1)
+    assert.equal(events.includes('jump'), false)
+    if (pinned) assert.ok(Math.abs(camera.rotation.x - .22) < .01)
+    space('keyup')
+    space('keydown')
+    control.update(1 / 60)
+    assert.equal(state.grounded, false)
+    assert.equal(events.at(-1), 'jump')
+  }
 })

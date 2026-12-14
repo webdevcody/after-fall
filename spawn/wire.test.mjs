@@ -102,3 +102,24 @@ test('three slot bindings survive rapid press/release and counter rollover witho
   owner.age = .7
   assert.equal(command(panel, owner).held.fire, false)
 })
+
+test('a leaper and a pinned player round trip without changing the fixed snapshot layout', () => {
+  const data = new Float32Array(enemyStride * 2).fill(-777)
+  for (const action of ['climb', 'watch', 'pounce', 'pin', 'land', 'shove']) {
+    const actor = { id: 32, role: 'leaper', x: 6.5, y: 3.25, z: 0, targetId: 12,
+      action, actionAt: 182.25, until: 184, impact: action === 'pounce' ? 184 : 0 }
+    writeEnemy(data, 0, actor)
+    const e = readEnemy(data, 0)
+    for (const [key, value] of Object.entries(actor)) assert.equal(e[key], value)
+    assert.equal(data[enemyStride], -777)
+  }
+  const state = Object.assign(playerState(), { mode: 'playing', pinned: true, grabbed: true })
+  const seats = new Float32Array(seatStride * 2).fill(-777)
+  writeSeat(seats, 0, 12, game(state))
+  const s = readSeat(seats, 0, {})
+  assert.ok(s.pinned && s.grabbed && !s.lowGrab)
+  assert.equal(s.prompt, 'SPACE · Shove')
+  assert.equal(seats[seatStride], -777)
+  assert.equal(seatStride, 72)
+  assert.equal(enemyStride, 36)
+})

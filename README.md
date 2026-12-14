@@ -33,7 +33,9 @@ The flashlight starts on. The default immersive display leaves most of the view 
 
 Watch the shoulders. A sideways swing or overhead strike can be dodged during the windup. If the screen turns red and your heartbeat speeds up, break away. After five seconds without damage, health recovers gradually while you are free.
 
-When grabbed, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload. Losing an arm changes how an infected reaches. Losing a leg makes it crawl, and it can still grab you at ankle height. The camera dips toward the crawler and returns after the shove. Moving the mouse vertically lets you take over immediately.
+When grabbed or pinned, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload. Losing an arm changes how an infected reaches. Losing a leg makes it crawl, and it can still grab you at ankle height. The camera dips toward the crawler and returns after the shove. Moving the mouse vertically lets you take over immediately.
+
+From wave 5, watch the roofline for leapers. They climb up from the street and pause at the edge. Move sideways as one commits to its dive. A miss leaves the leaper exposed while it gets back up. If it pins you, press **Space** once to break free.
 
 ## Stay alive
 
@@ -42,7 +44,7 @@ When grabbed, press **Space once** to push the infected away. The same press can
 - An ammo case supplies both guns. Ammo, medical kits and equipment return after 22, 36 and 42 seconds respectively.
 - Every wave lasts 45 seconds. The arrival rate climbs during each wave and each new wave starts at a higher rate than the previous one started. Infected carry over. The next wave begins on the clock even when the street is crowded.
 - Up to 22 infected can be active. At capacity the game can recycle distant, unseen pursuers into new approaches. If none can be moved safely, it keeps only one pending arrival.
-- Runners appear from wave 2. Expect a boss every fourth wave. Walkers score 100 points, runners 125, mutants 175 and bosses 750. Critical hits that finish an enemy add 50 and melee eliminations add 75. Surviving a wave adds 250 times the completed wave number.
+- Runners appear from wave 2. Expect a boss every fourth wave. Walkers score 100 points, runners 125, mutants 175, leapers 185 and bosses 750. Critical hits that finish an enemy add 50 and melee eliminations add 75. Surviving a wave adds 250 times the completed wave number.
 - When a run ends, your best score and highest wave are stored in this browser. If browser storage is blocked, they last for the current tab. **Try again** starts fresh.
 
 ## Repository layout
@@ -93,6 +95,8 @@ The game runs locally without account credentials or a backend. Development buil
 
 The arena is assembled procedurally with Three.js. A coarse light volume estimates two diffuse bounces at startup. The renderer combines cached moonlight, separately damped flashlight shadows, wet-road reflections and depth-aware haze. A GPU exposure meter samples log luminance before HDR tone mapping and adapts faster when facing a bright light. A final optical pass combines both the street and hands under the same wide lens, with peripheral color separation, sensor grain and directional blur. Camera roll follows turns, footsteps and impacts.
 
-The infected worker base model was generated with [Tripo Studio](https://www.tripo3d.ai/). The rig, animations and mutant adaptation were created locally in Blender. The GLBs retain the original AI content metadata. Walk cycles follow distance traveled, with terrain-aware feet, per-actor variations and physical reactions to impacts.
+The gloved hands, equipment and supply cases share procedural source models between the standalone renderer and [native exports](spawn/arms/README.md). A shared animation helper keeps the supporting hand aligned through movement.
+
+The infected worker base model was generated with [Tripo Studio](https://www.tripo3d.ai/). The rig, animations and mutant adaptation were created locally in Blender. The GLBs retain the original AI content metadata. Walk cycles follow distance traveled, with terrain-aware feet, per-actor variations and physical reactions to impacts. [Shared rooftop paths](shared/arena/town/rooftops.js) define where a leaper can climb and [the simulation](shared/leaper.js) checks clearance before a dive.
 
 See the [asset and third-party notices](public/THIRD-PARTY.txt), [audio sources](web/audio/SOURCES.md) and [font license](public/interface/OFL.txt) for individual credits and terms.

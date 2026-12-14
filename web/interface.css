@@ -460,6 +460,7 @@
   letter-spacing: .1em;
 }
 .af-warning.urgent { color: #ff9575; background: #260902de }
+.af-hud .af-notice.pounce { top: auto; bottom: 25% }
 .af-incoming span {
   display: block;
   margin-bottom: .7em;
@@ -518,6 +519,31 @@
   color: #171407;
   background: var(--gold);
   box-shadow: 0 .09em 0 #af7216;
+}
+.af-grab[data-pinned] { padding-top: 68vh }
+.af-grab[data-pinned] strong {
+  color: #ff9479;
+  font: inherit;
+  letter-spacing: .12em;
+  padding-right: .65em;
+  margin-right: .16em;
+  border-right: 1px solid #ff947982;
+}
+@media (max-width: 450px) {
+  .af-grab[data-pinned] div {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto auto auto;
+    gap: .38em .55em;
+    padding: .46em .86em;
+  }
+  .af-grab[data-pinned] strong {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
 }
 @keyframes af-shove {
   from { transform: scale(1.1) }

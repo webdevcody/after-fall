@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { inventoryMaterials, glove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
+import { inventoryMaterials, glove, cradleGlove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
 import { arenaModel } from '../shared/models/arena-models.js'
+import { bracePose, cradlePose, cradleWrist } from '../shared/hold-motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
@@ -246,7 +247,10 @@ function lights(ctx,scene,rig) {
 // back toward an off-screen elbow so the cuffs stay on the wrist.
 function followWrist(arm,hand,elbow,rig,reach=55) {
   hand.updateMatrix()
-  const p=arm.position.set(3,-.47,7.16).applyMatrix4(hand.matrix)
+  const p=arm.position
+  if(hand.userData.wrist)p.fromArray(hand.userData.wrist)
+  else p.set(3,-.47,7.16)
+  p.applyMatrix4(hand.matrix)
   if (rig) p.applyMatrix4(rig.matrix)
   arm.quaternion.setFromRotationMatrix(wristMatrix.lookAt(elbow,p,up))
   arm.scale.z=Math.max(1,p.distanceTo(elbow)/reach)
@@ -273,6 +277,16 @@ export function createViewmodel(ctx) {
   knife.name='First-person knife'
   const handTools={knife:{model:knife,smear},sword:heavyModel('sword',m),sledge:heavyModel('sledge',m)}
   const right = glove(m), support = glove(m,true), free = glove(m,true,true)
+  const cradle=cradleGlove(m),resting={}
+  const fitted=glove(m,false,false,false,true)
+  fitted.name='Fitted hand'
+  fitted.rotation.set(-.155,0,-.058)
+  // The fitted hand rotates about the same cuff pivot as the relaxed one.
+  fitted.position.set(-3,.47,-7.16).applyQuaternion(fitted.quaternion)
+  fitted.position.x+=3
+  fitted.position.y-=.47
+  fitted.position.z+=7.16
+  cradle.userData.wrist=cradleWrist
   const palmR=glove(m,false,true,true),palmL=palmR.clone()
   palmL.scale.x=-1
   palmR.name='Shove right'
@@ -293,7 +307,7 @@ export function createViewmodel(ctx) {
   const motion=handMotion(ctx)
   const items={pistol:gun,deagle}
   for(const [id,item] of Object.entries({...handTools,...extras}))items[id]=item.model
-  rig.add(right,support,flash,halo,...Object.values(items))
+  rig.add(right,support,cradle,fitted,flash,halo,...Object.values(items))
   hands.add(rig,forearmR,forearmL,free,palmL,palmR)
   const bindLight = ctx.level?.lightActor ?? ctx.scene.userData.lightActor
   bindLight?.(hands)
@@ -303,7 +317,7 @@ export function createViewmodel(ctx) {
   let kick=1, shotSign=1, stumble=1, landing=1, reload=1, reloadTime=1.65
   let swing=1, swingTime=.62, combo=0, lastSlash=-10, actualTime=0, landed=false
   let contact=false
-  let guard=0, shove=1
+  let guard=0, shove=1, pinned=false, pinAge=0
   let pickup=1
 
   function event(name,data={}) {
@@ -336,6 +350,8 @@ export function createViewmodel(ctx) {
         reload=1
         break
       case 'grab':
+        pinned=!!state.pinned
+        pinAge=0
         contact=landed=false
         lastSlash=-10
         reload=swing=kick=shove=1
@@ -383,6 +399,9 @@ export function createViewmodel(ctx) {
     shove+=dt
     guard=clamp(guard+dt*(state.grabbed||shove<.268?8.9:-5.42),0,1)
     const palms=guard>.45
+    if(state.pinned&&!pinned){pinned=true;pinAge=0}
+    if(!state.pinned&&guard===0)pinned=false
+    pinAge+=dt
     kick=kick<0 ? 0 : kick+dt
     landing+=dt
     stumble+=dt
@@ -399,6 +418,7 @@ export function createViewmodel(ctx) {
     const heavy=equip==='sledge',long=equip==='sword'
     const extra=extras[equip]
     const t=actualTime
+    elbowL.x=extra?-34:-25
     for(const id in handTools){
       const item=handTools[id]
       item.blood=Math.max(0,(item.blood||0)-dt*.053)
@@ -452,8 +472,10 @@ export function createViewmodel(ctx) {
 
     for(const id in items)items[id].visible=id===equip&&!palms
     free.visible=melee&&!heavy&&!palms
-    support.visible=(!melee||heavy)&&!palms
-    right.visible=!palms
+    support.visible=(!melee||heavy)&&!extra&&!palms
+    cradle.visible=!!extra&&!palms
+    fitted.visible=cradle.visible
+    right.visible=!extra&&!palms
     palmL.visible=palmR.visible=palms
     if (!melee) {
       state.swingSway=state.swingDrive=state.swingImpact=0
@@ -466,8 +488,8 @@ export function createViewmodel(ctx) {
       const seat=Math.exp(-((u-(wood?.589:.632))**2)*1250)
       const flick=sin((u-.76)*29)*sin(Math.PI*smoothstep(u,.76,.97))
       const offset=extra?extra.markerHeight-shellY:markerOffset
-      const baseX=(extra?12.18:9.38)-inertia.alert*2.7
-      const baseY=extra?-12.44:-9.48
+      const baseX=(extra?14.34:9.38)-inertia.alert*2.7
+      const baseY=extra?-11.57:-9.48
       rig.position.set(
         (baseX+low*8.63+sprint*1.62-hit*2)*sway+dx,
         lerp(baseY,-offset,aim)+dy-(sprint*4.27+dip*2.32+air*.88+hit*5)*sway
@@ -475,7 +497,7 @@ export function createViewmodel(ctx) {
         lerp(extra?-47.4:-50.13,extra?-45.8:-42.6,aim)+(sprint*2.8+dip*1.19+air*.72+hit*2+inertia.z)*sway
           +low*5.2+collect*.81)
       rig.rotation.order='YXZ'
-      frameSidearm(rig,aim,(-.074+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
+      frameSidearm(rig,aim,((extra?-.112:-.074)+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
       // Play deliberate departures from the resting pose after alignment.
       rig.position.x+=recoil*shotSign*.66-tilt*(extra?6.24:3.94)-tuck*1.12
       rig.position.y+=tilt*(extra?5.68:8.35)-tuck*1.63-lower+seat*.85+flick*.91
@@ -487,16 +509,9 @@ export function createViewmodel(ctx) {
       // Three animation beats share timing with the audio.
       const release=smoothstep(u,.05,.17)-smoothstep(u,.68,.83)
       if(extra){
-        // Separate overlapping silhouettes and let the elbow lead the
-        // return. The solid prop never exposes an interior or moving parts.
-        const sweep=wood?smoothstep(u,.1,.236)-smoothstep(u,.52,.602):
-          smoothstep(u,.16,.39)-smoothstep(u,.44,.62)
-        const pulse=sin(PI*smoothstep(kick,0,wide?.46:.112))
-        const lift=sin(PI*smoothstep(u,.54,.85))
-        support.position.set(-2.92-(wood?5.86:4.24)*release-1.56*sweep,
-          .81+3.23*release+1.94*lift-16.84*sweep,
-          -26.71+(wide?10.72:wood?12.23:11.82)*sweep+(wide?2.7:-.37)*pulse)
-        support.rotation.set(-.12+.43*sweep,-.16-.18*release,.09+.58*release,'ZXY')
+        const grip=cradlePose(equip,u,resting)
+        cradle.position.set(grip.x,grip.y,grip.z)
+        cradle.rotation.set(grip.pitch,grip.yaw,grip.roll,'ZXY')
       }else{
         support.position.set(-1.55+release*.84-reach*3,-1.13-release*7.9-loose*26,
           -1.19+release*1.37+loose*3.1)
@@ -542,10 +557,11 @@ export function createViewmodel(ctx) {
         const push=smoothstep(age,.014,.145)-smoothstep(age,.19,.348)
         const pull=sin(PI*smoothstep(age,.01,.087))
         const shake=sin(t*17+side*1.57)*.57*(1-push)*inertia.activity
-        hand.position.set(side*(13.88-4.56*push+shake)+dx*.21,
-          -10.18+7.7*push-47*(1-lift)+side*1.33+shake-1.81*pull,
-          -36.37-24.62*push+2.2*pull-side*1.38)
-        hand.rotation.set(1.23+.38*push+shake*.093,-side*(1.21+.29*push),side*(.04-.11*push),'YXZ')
+        const pin=pinned?bracePose(pinAge,push,state.reducedMotion):0
+        hand.position.set(side*(13.88-4.56*push+shake+1.91*pin)+dx*.21,
+          -10.18+7.7*push-47*(1-lift)+side*1.33+shake-1.81*pull-pin*(2.69-side*1.8),
+          -36.37-24.62*push+2.2*pull-side*1.38+pin*2.44)
+        hand.rotation.set(1.23+.38*push+shake*.093,-side*(1.21+.29*push),side*(.04-.11*push)+pin*.18,'YXZ')
         followWrist(side>0?forearmR:forearmL,hand,side>0?elbowR:elbowL)
       }
     }else if(melee){
@@ -553,8 +569,8 @@ export function createViewmodel(ctx) {
       if(heavy)followWrist(forearmL,support,trailElbow,rig,41)
       else followWrist(forearmL,free,trailElbow,null,41)
     }else{
-      followWrist(forearmR,right,elbowR,rig)
-      followWrist(forearmL,support,elbowL,rig)
+      followWrist(forearmR,extra?fitted:right,elbowR,rig)
+      followWrist(forearmL,extra?cradle:support,elbowL,rig)
     }
   }
 

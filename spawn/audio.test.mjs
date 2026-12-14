@@ -328,3 +328,96 @@ test('actual arena collection distinguishes a new item from its later ammo refil
   assert.equal(played('ammo').length,1)
   assert.equal(played('pickup').length,0)
 })
+
+test('rooftop cues keep the nearest source, warn before a dive, and stop on interruption', () => {
+  const { game, state, tick } = multiplayer()
+  const climber = {id:5, role:'leaper', x:-4, y:.1, z:1, hp:80, action:'climb', actionAt:state.time+.01}
+  const far = {...climber, id:6, x:9}
+  game.enemies.push(far,climber)
+  tick()
+  assert.deepEqual(latest('scrabble').where,[1,-4,.1,1])
+  far.actionAt = state.time+.01
+  tick()
+  assert.equal(played('scrabble').length,1)
+  far.action = 'hit'
+  tick()
+  assert.ok(latest('scrabble').playing)
+  const phase = (action, extra={}) => {
+    Object.assign(climber,{action, actionAt:state.time+.01},extra)
+    tick()
+    tick()
+  }
+  tick(2.44)
+  phase('watch',{x:-3,y:5})
+  assert.deepEqual(latest('perch').where,[1,-3,5,1])
+  tick(1.4)
+  phase('pounce',{impact:0})
+  assert.equal(played('pounce').length,0)
+  phase('pounce',{impact:state.time+1.74})
+  assert.equal(played('pounce').length,1)
+  assert.deepEqual(latest('pounce').where,[1,-3,5,1])
+  climber.impact = 0
+  tick()
+  assert.ok(!latest('pounce').playing)
+  tick(1)
+  phase('pounce',{impact:state.time+1.74})
+  assert.equal(played('pounce').length,2)
+  phase('hit')
+  assert.ok(!latest('pounce').playing)
+  tick(2)
+  assert.equal(played('slam').length,0)
+  phase('land',{x:.4,y:0})
+  assert.equal(played('slam').length,1)
+  assert.equal(latest('slam').rate,1)
+  assert.deepEqual(latest('slam').where,[1,.4,0,1])
+  mix(null,0)
+  mix(game,0)
+  assert.equal(played('slam').length,1)
+})
+
+test('a rooftop pin has one weightier contact, then releases on a shove without a replay', () => {
+  const { game, state, tick } = multiplayer()
+  const attacker = {id:7, role:'leaper', x:1, y:0, z:.2, hp:80, action:'pin', actionAt:state.time+.01}
+  game.enemies.push(attacker)
+  state.pinned = state.grabbed = true
+  tick()
+  tick()
+  assert.equal(played('slam').length,1)
+  assert.ok(latest('slam').rate < .9 && latest('struggle').playing)
+  assert.equal(played('bite').length,0)
+  state.pinned = state.grabbed = false
+  state.shoveAt = state.time
+  attacker.action = 'shove'
+  tick()
+  assert.ok(!latest('struggle').playing)
+  assert.equal(played('shove').length,1)
+  assert.ok(latest('shove').rate < .9)
+  state.muted = true
+  tick()
+  assert.equal(active().length,0)
+  Object.assign(attacker,{action:'pounce',actionAt:state.time+.01,impact:state.time+1.74})
+  tick()
+  state.muted = false
+  tick()
+  assert.equal(played('pounce').length,0)
+})
+
+test('the live director and match clock deliver one climb, warning and pin at street level', () => {
+  const { game, tick } = start()
+  for (let i=0; i<2000 && !game.state.pinned; i++) {
+    // Clear the lane, leaving the actual roof choice, target and clock intact.
+    for (let j=game.enemies.length-1; j>=0; j--) {
+      if (game.enemies[j].role !== 'leaper') game.enemies.splice(j,1)
+    }
+    game.step(.1)
+    mix(game,.1)
+  }
+  assert.equal(game.state.wave,5)
+  assert.ok(game.state.pinned)
+  assert.ok(latest('pounce').where[2] > latest('slam').where[2]+2)
+  tick({pressed:{jump:true}})
+  for (const name of ['scrabble','perch','pounce','slam','struggle','shove']) {
+    assert.equal(played(name).length,1,name)
+  }
+  assert.ok(!latest('struggle').playing)
+})

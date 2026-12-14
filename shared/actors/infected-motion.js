@@ -61,10 +61,13 @@ export function motionDriver(actor,bones,animations,height) {
       lastAction=null
       look=lean=alert=reach=0
     }
-    const source=action==='grab' ? 'idle' : action==='shove' ? 'hit' : action
+    const source=action==='shove' ? 'hit' : clips.has(action) ? action : 'idle'
     const loop=action==='walk'||action==='idle'
     idleTime+=dt*(.92+.032*(actor.id%7))
     if(sequence!==actor.sequence) {
+      // A procedural climb or pin may have advanced the live skeleton
+      // since the last clip. Blend from the pose the player actually saw.
+      if(sequence>=0&&actor.sequence-sequence>1)for(const ch of channels.values())ch.previous.copy(ch.live)
       const options=clips.get(source)
       // The two rigs index the left-leading take in opposite order.
       const choice=action==='lunge' && actor.swipe && actor.styleName!=='maul' ?

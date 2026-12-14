@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Euler,Quaternion,Vector3,MathUtils} from 'three'
 import {equipment,isMelee,playerActions,playerState,swapDuration} from '../../shared/campaign.js'
+import {cradleWrist,cupped} from '../../shared/hold-motion.js'
 import {pose} from './pose.js'
 
 const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url),'utf8'))
@@ -42,11 +43,11 @@ test('native sleeves stay attached across changes in grip, zoom, tilt and reload
       if(i===90)s.reloadAt=s.swingAt=s.shotAt=s.time
       s.reloading=!isMelee(id)&&i>=90&&i<189
       const f=pose(poses,s,1/60)
-      const off=f.free||f.support
-      assert.equal(off.id,isMelee(id)&&id!=='sledge'?'free':'support')
+      const off=f.free||f.support||f.cradle
+      assert.equal(off.id,cupped(id)?'cradle':isMelee(id)&&id!=='sledge'?'free':'support')
       assert.equal(f.focus,f.right.focus)
       assert.equal(off.focus,f.left.focus)
-      const left=palm(off,-.03,-.0047,.0716)
+      const left=cupped(id)?palm(off,...cradleWrist.map(x=>x*.01)):palm(off,-.03,-.0047,.0716)
       const right=palm(f,.03,isMelee(id)?-.0047:-.0736,.0716)
       assert.ok(left.distanceTo(attachment(f.left)(new Vector3()))<1e-8,id)
       assert.ok(right.distanceTo(attachment(f.right)(new Vector3()))<1e-8,id)

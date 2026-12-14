@@ -86,7 +86,19 @@ test('native hand props are exclusive through the whole loadout and clear on lea
     assert.equal(hands[0]['hand'+id],true)
     assert.equal(Object.keys(equipment).filter(name=>hands[0]['hand'+name]).length,1)
     assert.ok(Object.values(hands[0].at).every(Number.isFinite))
+    const support=[...actors].filter(a=>a.handfree||a.handsupport||a.handcradle)
+    assert.equal(support.length,1)
+    assert.equal(!!support[0].handcradle,['ak','carbine','scatter'].includes(id))
   }
+  state.pinned=state.grabbed=true
+  for(let i=0;i<10;i++)step()
+  assert.ok([...actors].some(a=>a.handpush))
+  assert.ok(![...actors].some(a=>a.handfree||a.handsupport||a.handcradle))
+  state.pinned=state.grabbed=false
+  state.shoveAt=state.time
+  for(let i=0;i<33;i++)step()
+  assert.ok([...actors].some(a=>a['hand'+state.weapon]))
+  assert.ok(![...actors].some(a=>a.handpush))
   state.mode='menu'
   step()
   assert.equal(actors.size,0)

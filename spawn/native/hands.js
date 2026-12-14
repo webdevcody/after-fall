@@ -60,6 +60,7 @@ function attach(eye){
   })
   pieces.free=spawn({...part(),handfree:false})
   pieces.support=spawn({...part(),handsupport:false})
+  pieces.cradle=spawn({...part(),handcradle:false})
   pieces.left=spawn({...part(),handleft:false})
   pieces.right=spawn({...part(),handright:false})
   // Short falloff confines reflected light to the camera attachments.
@@ -129,6 +130,7 @@ export function hands(game,eye,dt){
   place(held,frame,lens)
   pieces.free.handfree=!!frame.free
   pieces.support.handsupport=!!frame.support
+  pieces.cradle.handcradle=!!frame.cradle
   pieces.left.handleft=!!frame.left
   pieces.right.handright=!!frame.right
   for(const id in pieces)if(frame[id])place(pieces[id],frame[id],lens)

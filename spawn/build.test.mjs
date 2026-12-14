@@ -27,7 +27,14 @@ test('build is deterministic, references exactly the shipped media, and contains
   assert.match(first.files.get('afterfall.js'), /room\.maxPlayers\s*=\s*4/)
   assert.ok(parse(first.files.get('match.yml')).encounter.matchState)
   assert.match(first.files.get('matchState.js'), /export const server = true/)
-  assert.ok(first.assets.some(file => file.path === 'spawn/allies/responder.glb'))
+  assert.doesNotMatch(game, /from\s*['"](?:\.\.\/)+shared\//)
+  const mediaPaths = new Set(first.assets.map(asset => asset.path))
+  assert.ok(mediaPaths.has('spawn/allies/responder.glb'))
+  assert.ok(mediaPaths.has('spawn/arms/cradle.glb'))
+  assert.ok(first.files.has('hold-motion.js'))
+  for (const cue of ['scrabble', 'perch', 'pounce', 'slam']) {
+    assert.ok(mediaPaths.has('spawn/audio/' + cue + '.mp3'), 'Missing leaper cue ' + cue)
+  }
   assert.equal((await media('public/interface/barlow-condensed-600.woff2')).mime, 'font/woff2')
   await assert.rejects(media('public/interface/afterfall.svg'), /Unrecognized/)
   await assert.rejects(media('spawn/allies/unreviewed.glb'), /Unrecognized/)

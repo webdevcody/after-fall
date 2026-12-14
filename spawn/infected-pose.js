@@ -120,7 +120,9 @@ export function infectedPose(e, time, dt, layout, owner = e) {
     p.x = e.x; p.z = e.z; p.yaw = e.yaw
     return { feetPosition: { x: e.x, y, z: e.z }, rotation: { yaw: yaw * degrees, pitch, roll }, clip, rate }
   }
-  if (e.action === 'walk') {
+  if (e.role === 'leaper' && ['climb','watch','pounce','land','pin','shove'].includes(e.action)) {
+    clip = e.action === 'shove' ? 'repel' : e.action
+  } else if (e.action === 'walk') {
     if (dt > 0 && !changed) {
       p.mx = damp(p.mx, (e.x - p.x) / dt, 17, dt)
       p.mz = damp(p.mz, (e.z - p.z) / dt, 17, dt)

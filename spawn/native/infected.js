@@ -78,6 +78,24 @@ function animate(slot, e, pose, time, dt, frozen) {
   }
 
   const crawling = pose.clip === 'crawl' || pose.clip === 'crawl2'
+  if (e.role === 'leaper' && !e.crawling) {
+    if (action === 'watch' || action === 'pin') {
+      setMotion(slot, pose.clip, 1 / (action === 'pin' ? 1.15 : 2.35), first ? 0 : .125, true, false)
+      return
+    }
+    if (action === 'climb' || action === 'pounce' || action === 'land' || action === 'shove') {
+      const duration = action === 'climb' ? 2.5 : action === 'pounce' ? 1.74 : action === 'land' ? 1.18 : .97
+      // The server supplies the exact feet position. Late joins need an
+      // appropriate airborne pose, never an upright replay at the ledge.
+      if (age >= duration - .025 || frozen || first && age > duration * .58) {
+        const next = action === 'climb' ? 'watch' : action === 'pounce' ? 'pin' : 'idle'
+        setMotion(slot, next, next === 'watch' ? .426 : .17, first ? 0 : .077, true, false)
+      } else {
+        setMotion(slot, pose.clip, 1 / duration, first ? 0 : .071, false, event)
+      }
+      return
+    }
+  }
   const held = action === 'grab'
   if (step || held || crawling) {
     const seconds = pose.clip === 'jog' ? .7 : pose.clip === 'sprint' ? .4 :
@@ -157,7 +175,10 @@ export function infected(game, layout, dt) {
     thing.rotation.x = -r.pitch * radians
     thing.rotation.z = -r.roll * radians
     animate(slot, e, pose, time, dt, frozen)
-    if (e.role === 'runner') {
+    if (e.role === 'leaper') {
+      thing.injury.charge = e.hp <= 0 ? 0 : e.action === 'pin' ? 1 :
+        e.action === 'pounce' ? Math.min(1, Math.max(0, (time-e.actionAt-.74)*1.25)) : .21
+    } else if (e.role === 'runner') {
       const t = time - e.rushAt
       thing.injury.charge = e.hp > 0 && t >= 0 && t < 1.47 ? (t < .4 ? 1 : .43) : 0
     } else if (e.role === 'boss') {

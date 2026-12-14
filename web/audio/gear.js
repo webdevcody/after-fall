@@ -42,7 +42,19 @@ export function gearCues(rate) {
       ring(at,.075,1270*tune,947*tune,gain*.27)
       ring(at+.004,.086,242*tune,151*tune,gain*.39)
     }
-    compose({ring,air,tick,noise})
+    // Uneven throat pulses with a noisy edge. Both calls share the same
+    // rasp so the quiet sound at the roof lip foretells the louder dive.
+    function rasp(at,duration,low,high,gain,attack) {
+      let phase=0, jitter=0
+      layer(at,duration,attack,gain,(t,u)=>{
+        jitter=.79*jitter+.21*noise()
+        const f=low+(high-low)*Math.sin(min(1,u*1.3)*PI/2)
+        phase+=2*PI*f*(1+.23*jitter+.035*sin(58*t))/rate
+        const throat=sin(phase)+.54*sin(2*phase)+.27*sin(5*phase)
+        return (.48*throat+1.53*jitter)*(.69+.25*sin(.523*phase)+.15*sin(117*t))
+      })
+    }
+    compose({ring,air,tick,noise,rasp})
     let peak=0
     for(let i=0;i<pcm.length;i++) {
       const edge=min(1,i/(rate*.0006),(pcm.length-1-i)/(rate*.012))
@@ -192,6 +204,50 @@ export function gearCues(rate) {
       const t=.071+.057*i+noise()*.027
       tick(t,.401-.029*i,.74+.42*noise())
     }
+  })
+  // Uneven handholds on brick, with a longer drag during the mantle.
+  sound('scrabble',2.31,211,({air,ring,tick,noise})=>{
+    for(const [at,weight] of [[.105,.74],[.39,.56],[.81,.72],[1.06,.57],[1.46,.76],[1.722,1]]) {
+      air(at,.19,171,1230,.91*weight,.024,.77)
+      ring(at,.152,283,91,.26*weight,.004)
+      air(at+.034,.29,1037,4150,.41*weight,.078,.84)
+      for(let i=0;i<4;i++) tick(at+.03*i+.012*noise(),(.49-.087*i)*weight,.67+.24*noise())
+    }
+    air(1.796,.49,190,2357,.49,.14,.87)
+    tick(2.068,.33,.81)
+    tick(2.163,.16,1.09)
+  })
+  sound('perch',.62,223,({air,rasp,tick})=>{
+    tick(.003,.38,.58)
+    air(.021,.45,251,2550,.49,.074,.84)
+    rasp(.069,.251,214,122,.31,.059)
+    rasp(.236,.363,176,89,.23,.03)
+    air(.28,.31,713,3327,.22,.035,.93)
+  })
+  // The warning sounds from the lip. The body rush starts on the launch
+  // frame, 760 ms after the action starts, with no baked-in landing.
+  sound('pounce',1.43,227,({air,ring,rasp,tick})=>{
+    tick(.002,.42,.82)
+    air(0,.401,166,2021,.67,.083,.76)
+    rasp(.024,.441,187,313,.39,.095)
+    rasp(.193,.593,249,517,.43,.249)
+    air(.214,.539,735,4350,.55,.252,.29)
+    air(.425,.302,1160,5031,.26,.07,.74)
+    tick(.752,.77,.63)
+    ring(.761,.257,184,65,.31,.01)
+    air(.765,.576,82,1108,1.35,.19,.89)
+    air(.798,.592,574,3974,.46,.168,.96)
+  })
+  sound('slam',.714,229,({air,ring,tick})=>{
+    air(.001,.266,66,1650,1.37,.011,.93)
+    ring(.004,.303,197,59,.54,.007)
+    tick(.012,.61,.71)
+    air(.052,.447,118,1083,1.09,.03,.83)
+    ring(.074,.327,185,94,.26,.009)
+    tick(.089,.53,.44)
+    air(.122,.404,973,4135,.35,.047,.77)
+    tick(.21,.22,.78)
+    air(.155,.537,51,783,.39,.121,.57)
   })
   return cues
 }

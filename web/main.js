@@ -64,7 +64,6 @@ function damage(amount,position){
   state.health=Math.max(0,state.health-amount)
   emit('hurt',{amount,position})
   if(!state.health){
-    ctx.survivors.cancelGrab?.()
     keepRecords(state)
     mode('dead')
     const {score,wave,kills,time}=state
@@ -81,7 +80,6 @@ function action(name,value){
   }else if(name==='sensitivity')state.sensitivity=T.MathUtils.clamp(value,.2,2.5)
   else if(state.mode==='loading')return
   else if(name==='pause'&&state.mode==='playing'){
-    ctx.survivors.cancelGrab?.()
     mode('paused')
     emit('pause')
   }else if(name==='resume'&&state.mode==='paused'){

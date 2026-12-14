@@ -60,7 +60,7 @@ export function infectedPool(ctx,group,fx) {
     fx.shade(a.id,0,0,0,0,0)
   }
   function spawn(x,z,requested,replace) {
-    if(!['zombie','mutant','runner','boss'].includes(requested))return null
+    if(!['zombie','mutant','runner','boss','leaper'].includes(requested))return null
     const profile=threatProfile(requested,ctx.state.wave??1,serial+1)
     const mutant=profile.mutant,kind=mutant?'mutant':'zombie'
     if(!loaded || disposed || !models.has(kind) || !Number.isFinite(x+z)) return null
@@ -99,19 +99,22 @@ export function infectedPool(ctx,group,fx) {
     a.root.rotation.set(0,atan2(player.x-x,player.z-z)+seed*.46,0,'YXZ')
     a.root.visible=true
     const {role}=profile
-    const scale=role==='boss' ? profile.scale : role==='runner' ? a.baseScale*.94 : a.baseScale
+    const special=role==='boss'||role==='leaper'
+    const scale=special ? profile.scale : role==='runner' ? a.baseScale*.94 : a.baseScale
+    const girth=role==='boss'?1.13:role==='leaper'?.87:1+cos(18*a.id)*.044
     a.role=role
+    a.leap=a.drop=null
     a.damageScale=profile.damageScale
     a.points=profile.points
     a.hp=a.maxHp=profile.hp
     a.shockReady=a.rushReady=0
     a.rushAt=-100
-    if(scale!==a.scale) {
+    if(scale!==a.scale||a.root.scale.x!==scale*girth) {
       // The physical solver caches segment lengths in metres. Rebuild it
       // only when reusing a slot across body sizes, never per animation.
       a.physics?.dispose?.()
       a.scale=scale
-      a.root.scale.set(scale*(role==='boss'?1.13:1+cos(18*a.id)*.044),scale,scale)
+      a.root.scale.set(scale*girth,scale,scale)
       a.physics=createBodyPhysics(a,a.body.bones,level)
       a.crawl=crawlDriver(a,a.body.bones,level.height)
     }
@@ -127,7 +130,7 @@ export function infectedPool(ctx,group,fx) {
     // those traits through hits and recoveries, reroll them on reuse.
     a.lead=serial%2 ? 1 : -1
     a.limp=role==='runner' ? .04 : serial%3===0 ? .88 : .13+.085*seed
-    a.baseSpeed=role==='boss'||role==='runner' ? profile.speed :
+    a.baseSpeed=special||role==='runner' ? profile.speed :
       (mutant ? 1.63 : 1.31)+seed*.144-.118*a.limp
     a.speed=a.baseSpeed
     a.asymmetry=a.lead*(.051+a.limp*.178)

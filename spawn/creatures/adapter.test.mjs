@@ -115,6 +115,34 @@ test('standing jitter cannot interrupt motion, and the first lost leg immediatel
   assert.equal(visible.size, 0)
 })
 
+test('leaper proxies select the mantle, rooftop takes, shove, then an ordinary recoverable gait', async () => {
+  const {game,step,visible,clear}=await adapter()
+  const e={...actor(1),role:'leaper',action:'climb',scale:.98,variant:'2',hp:76}
+  game.enemies.push(e)
+  step()
+  const [body]=visible
+  assert.equal(body.injury.role,3)
+  assert.equal(body.injury.style,9)
+  for(const [action,clip,seconds] of [
+    ['climb','climb',2.5],['watch','watch',2.35],['pounce','pounce',1.74],['pin','pin',1.15],
+    ['shove','repel',.97],['walk','walk2',0],['land','land',1.18]
+  ]){
+    e.action=action
+    e.actionAt=game.state.time
+    step(8)
+    assert.equal(body.motion,clip)
+    if(seconds)assert.ok(Math.abs(body.rate*seconds-1)<.0001)
+  }
+  e.action='hit'
+  e.actionAt=e.crawlAt=game.state.time
+  e.severed=4
+  e.crawling=true
+  step()
+  assert.equal(body.motion,'buckle')
+  assert.equal(body.injury.lost,4)
+  clear()
+})
+
 test('a hit followed by death plays one collapse and holds the final pose through late snapshots', async () => {
   for (const crawling of [false, true]) {
     const { game, step, visible, clear } = await adapter()

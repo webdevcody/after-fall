@@ -47,8 +47,21 @@ export function parts(doc, source, append) {
   }
   if (growths) {
     const shell = splitInfected(meshes[1])
-    add(growths.attributes, shell.groups.get(0), bloom)
-    add(growths.attributes, shell.groups.get(1), { ...bloom, name: 'Detached Bloom' })
+    // The web shader samples the growth's rest position. Supply a stable
+    // oblique projection for Spawn, which omits COLOR_0 on stored models.
+    // Both cut and intact surfaces reference the same UVs and indices.
+    const position=meshes[1].geometry.attributes.position
+    const uv=new Float32Array(position.count*2)
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+      uv[2*i]=.34+.62*x+.39*z
+      uv[2*i+1]=.11+.63*(y-.8)-.21*z+.024*Math.sin(x*27)
+    }
+    const tex=append(uv,'VEC2',2)
+    doc.bufferViews[doc.accessors[tex].bufferView].target=34962
+    const attributes={...growths.attributes,TEXCOORD_0:tex}
+    add(attributes, shell.groups.get(0), bloom)
+    add(attributes, shell.groups.get(1), { ...bloom, name: 'Detached Bloom' })
   }
   doc.materials = materials
   doc.meshes[0].primitives = primitives

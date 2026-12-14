@@ -103,3 +103,67 @@ test('native snapshots suppress old runs, distant threats and already cancelled 
   s.mode='playing'
   assert.equal(tick(),null)
 })
+
+test('leaper warns on the local committed jump only, and cancels on impact, interruption or safe descent',()=>{
+  const hud=createReadout(), s={...spawn(), id:7}
+  const leaper={hp:1,id:125,role:'leaper',action:'watch',targetId:7,impact:0}
+  const tick=()=>hud.update(s,[leaper]).warning
+  assert.equal(tick(),null)
+  leaper.action='pounce'
+  assert.equal(tick(),null)
+  leaper.impact=s.time+1.74
+  leaper.targetId=5
+  assert.equal(tick(),null)
+  leaper.targetId=7
+  const leap=tick()
+  assert.ok(leap.urgent && leap.leap)
+  assert.equal(tick(),leap)
+  leaper.impact=0
+  assert.equal(tick(),null)
+  leaper.impact=s.time+1.74
+  assert.equal(tick().text,'Leaper · Dodge')
+  s.time=leaper.impact
+  assert.equal(tick(),null)
+  leaper.impact=s.time+1.74
+  assert.ok(tick().leap)
+  leaper.hp=0
+  assert.equal(tick(),null)
+})
+
+test('standalone pounce cue lasts through launch and drops on the correct cancellation event',()=>{
+  const hud=createReadout(), s=spawn()
+  hud.update(s)
+  for (const name of ['leaperClimb','leaperWatch']) {
+    hud.event(s,name)
+    assert.equal(hud.update(s).warning,null)
+  }
+  hud.event(s,'leaperPounce',s.time+1.74)
+  s.time+=.96
+  hud.event(s,'bossCancel')
+  assert.ok(hud.update(s).warning.leap)
+  hud.event(s,'leaperCancel')
+  assert.equal(hud.update(s).warning,null)
+  hud.event(s,'leaperPounce',s.time+1.74)
+  hud.event(s,'leaperLand')
+  assert.equal(hud.update(s).warning,null)
+  hud.event(s,'leaperPounce',s.time+1.74)
+  s.time+=1.75
+  assert.equal(hud.update(s).warning,null)
+})
+
+test('a held jump on contact needs a release, and the next tap never shows a second release request',()=>{
+  const hud=createReadout(), s=spawn()
+  const tick=held=>hud.update(s,[],held).escapeCue
+  assert.equal(tick(true),null)
+  s.grabbed=s.pinned=true
+  assert.equal(tick(true).verb,'Release')
+  assert.equal(tick(true).instruction,'then tap once')
+  assert.equal(tick(false).verb,'Press')
+  assert.equal(tick(true).instruction,'once to break free')
+  s.grabbed=false
+  assert.equal(tick(false),null)
+  s.grabbed=true
+  assert.equal(tick(false).status,'Pinned')
+  s.pinned=false
+  assert.equal(tick(false).instruction,'once to shove')
+})

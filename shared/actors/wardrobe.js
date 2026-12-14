@@ -1,15 +1,15 @@
 // Skinned in the Tripo worker's rest pose. A single indexed mesh per outfit
 // shares the existing skeleton, so walks, swipes and falls stay synchronized.
 import { BufferGeometry, Float32BufferAttribute, Uint8BufferAttribute, Color, Vector3 } from 'three'
+import { garmentSurface } from './garment.js'
 
-const { sin,cos,abs,PI,pow,max,min } = Math
+const { sin,cos,abs,PI,max,min } = Math
 const tau = 2 * PI
 const ease = (a,b,t) => {
   const f=max(0,min(1,(t-a)/(b-a)))
   return f*f*(3-2*f)
 }
 const blend=(x,y,f)=>x+(y-x)*f
-const signed=(n,p)=>Math.sign(n)*pow(abs(n),p)
 const c=(hex,k=1)=>new Color(hex).multiplyScalar(k)
 
 function skin(style,rig) {
@@ -30,6 +30,18 @@ function skin(style,rig) {
     color.push(...rgb.toArray().map(f=>Math.round(max(0,min(1,f))*255)),255)
     points.push(x,y,z)
     uv.push(u,v)
+    if(p.skin?.length) {
+      const total=p.skin.reduce((n,w)=>n+w[1],0)
+      let sent=0,accum=0
+      for(let j=0;j<4;j++){
+        accum+=p.skin[j]?.[1]||0
+        const w=Math.round(255*accum/total)-sent
+        joints.push(w?p.skin[j][0]:0)
+        weights.push(w)
+        sent+=w
+      }
+      return
+    }
     let a,b,t=0
     if(tie==='head'){a=b=skull}
     else if(tie==='jaw'){a=jaw;b=skull;t=ease(1.497,1.59,y)}
@@ -101,31 +113,24 @@ function skin(style,rig) {
 
 const panels=[
   null,
-  [0xbe5b20,0x432f21,.049,.017,.906],
-  [0x85733c,0x413c2c,.034,.018,.836],
-  [0x61928a,0x303d3c,.002,.001,.878],
-  [0x30475b,0xb59968,.019,.009,.923],
-  [0xb0a286,0x63432e,.064,.039,.891],
-  [0x485043,0x2a2b24,.041,.042,.88],
-  [0x43343c,0x241c21,.022,.02,.847]
+  [0xbe5b20,0x432f21,.013,.934],
+  [0x85733c,0x413c2c,.014,.903],
+  [0x61928a,0x303d3c,.011,.921],
+  [0x30475b,0xb59968,.012,.946],
+  [0xab9674,0x63432e,.014,.927],
+  [0x485043,0x2a2b24,.015,.919],
+  [0x43343c,0x241c21,.013,.892]
 ]
 
-function jacket({grid,cord},style) {
-  const [base,trim,girth,depth,bottom]=panels[style]
+function jacket({grid},style,fit) {
+  const [base,trim,lining,bottom]=panels[style]
   function panel(a,v,lift=0) {
-    const top=1.498-.063*max(0,cos(a))**3
-    const hem=bottom+.013*sin(a*4+style)+.007*sin(a*11-.7)
+    const top=1.469-.279*ease(.676,.878,abs(sin(a)))-.088*max(0,cos(a))**11+.008*sin(3*a+style)
+    const hem=bottom+.017*sin(a*4+style)+.006*sin(a*11-.7)+.014*sin(a+style)
     const y=blend(hem,top,v)
-    const shoulder=ease(1.22,1.436,y)
-    const neck=ease(.87,1,v)
-    const waist=1-ease(.86,1.145,y)
-    const fold=.0045*sin(a*11+1.7*y)+.003*sin(21*a-3*y)
-      +.005*sin(52*y+1.45*sin(4*a))+(style===7?.008*sin(51*y):0)
-    const rib=fold+lift
-    const w=blend(.225+.023*waist+.052*shoulder+girth*(1-.49*shoulder),.121,neck)+rib
-    const d=blend(.188+.012*waist+depth,.126,neck)+rib
-    const exponent=style===3?.82:.73
-    return [w*signed(sin(a),exponent),y,d*signed(cos(a),exponent)+.016-.024*shoulder]
+    const fold=.0027*sin(a*9+1.7*y+style)+.002*sin(13*a-3*y)
+      +.003*sin(52*y+1.45*sin(4*a)+style)
+    return fit(a,y,lining+.003+fold+lift*.65+.005*(1-v)**4)
   }
   const shell=(u,v)=>panel((u-.5)*tau,v)
   grid(32,17,shell,(u,v,p)=>{
@@ -137,7 +142,7 @@ function jacket({grid,cord},style) {
     return shade
   },'body')
   // Edge binding, shirt placket and short raised collar.
-  for(const edge of [0,.96])grid(32,1,(u,v)=>panel((u-.5)*tau,edge+v*.026,.0037),trim,'body')
+  for(const edge of [0,.973])grid(32,1,(u,v)=>panel((u-.5)*tau,edge+v*.021,.0037),trim,'body')
   grid(4,17,(u,v)=>panel((u-.5)*.046,v,.009),trim,'body')
   function patch(x0,x1,low,high,colour,rise=.009) {
     grid(4,4,(u,v)=>panel(blend(x0,x1,u),blend(low,high,v),rise),colour,'body')
@@ -145,24 +150,34 @@ function jacket({grid,cord},style) {
   function sash(t0,t1,width,colour,rise=.009) {
     grid(3,24,(u,v)=>panel(blend(t0,t1,v)+(u-.5)*width,.065+.871*v,rise+.007),colour,'body')
   }
+  if(style===1)for(const h of [.219,.322])grid(32,2,(u,v)=>panel((u-.5)*tau,h+v*.066,.011),0xc0bfac,'body')
   for(const s of [-1,1]) {
+    // Continue over each shoulder, leaving the outside open so raised arms
+    // pivot independently of the neckline. The ends reuse the shell weights.
+    grid(4,10,(u,v)=>{
+      const a=PI/16*(2+2*u)
+      const f=panel(a*s,.946,.005),b=panel((PI-a)*s,.946,.005)
+      const k=sin(PI*v)
+      const p=[blend(blend(f[0],b[0],v),(.11+.059*u)*s,k),
+        blend(f[1],b[1],v)+(.061-.016*u)*k,blend(f[2],b[2],v)+.003*cos(PI*v)]
+      if(v===0||v===1)p.skin=(v?b:f).skin
+      return p
+    },u=>u===0||u===1?trim:base,'body',s<0)
     if(style===1){
       const a=s*.52
       sash(a,s*.455,.179,0xaaa88d)
       sash(a,s*.455,.096,0xcdccbf,.013)
-      for(const h of [.219,.322])grid(16,2,(u,v)=>panel((u-.5)*tau,h+v*.066,.011),0xc0bfac,'body')
     }
     if(style===5||style===6) {
       sash(.424*s,.655*s,.208,trim,.014)
       patch(s*.57-.104,s*.57+.104,.548,.667,0x887358,.022)
       patch(s*.57-.07,s*.57+.07,.577,.638,0x252d2a,.028)
     }
-    if(style!==3){
+    if(style!==3&&style!==1){
       const a=s*.596
       patch(a-.207,a+.21,.359,.539,c(base,.71))
       patch(a-.21,a+.21,.515,.569,c(base,1.21),.019)
-      const p=panel(a,.538,.023)
-      cord([[p[0]-.006,p[1],p[2]],[p[0]+.006,p[1],p[2]]],.005,trim,'body')
+      patch(a-.033,a+.033,.526,.548,trim,.027)
     }
   }
   if(style===2||style===7)sash(-.79,.703,.221,0x372c23,.029)
@@ -309,9 +324,45 @@ function filterMask({profile,cord,ellipsoid}) {
   for(let i=-2;i<=2;i++)cord([[-.043,1.55+i*.008,.235],[-.002,1.55+i*.008,.235]],.0028,0x756c52)
 }
 
-export function wardrobeGeometry(style,rig) {
+// Swept, split layers grow from the shoulder blades. Their dark roots
+// stay under the shirt and the pale, frayed edges catch the rooftop light.
+// Nothing is attached to a removable limb.
+function mantle({grid}) {
+  for(let i=0;i<17;i++){
+    const f=(i-8)/8,x=f*.175
+    const y=1.414-.056*f*f+.022*sin(i*3.9)
+    const spread=.155*f+.038*sin(i*4.89)
+    const len=.245+.064*cos(i*1.71)-.088*abs(f)
+    const rise=.162-.018*f*f+.055*sin(i*2.16)
+    grid(6,7,(u,v)=>{
+      const a=tau*u,taper=(.56+.44*sin(v*PI))*(1-v**2.4)
+      const w=.038*taper+.0007
+      return [x+spread*v+sin(a)*w+.024*sin(v*4+i)*v,
+        y+rise*v+.039*sin(v*PI)+cos(a)*w*.53,
+        -.04-v*len+.017*sin(2*a)*taper-.013*sin(v*5+i)]
+    },(u,v)=>c(0x1f2e38).lerp(c(i%4===0?0x738f98:0xadbec1),
+      ease(.24,1,v)*(.38+.57*abs(cos(u*tau)))),'body')
+  }
+  for(let i=0;i<21;i++){
+    const x=(i-10)*.0063,root=1.721+.01*cos(i*1.646)
+    const swept=.213+.051*sin(i*4.93)
+    const side=.041*sin(i*2.83)
+    grid(4,6,(u,v)=>{
+      const w=.007*(1-v*.983),a=tau*u
+      return [x-.02+sin(a)*w+side*v+.029*v*v,
+        root+.087*sin(PI*v)-.049*v*v+cos(a)*w,
+        .066-swept*v+.007*sin(7*v+i)]
+    },(u,v)=>c(i%4===0?0x505f5f:0x293640,.9+.34*sin(tau*u+v*4)))
+  }
+}
+
+export function wardrobeGeometry(style,rig,body) {
   const model=skin(style,rig)
-  jacket(model,style)
+  if(style===9) {
+    mantle(model)
+    return model.finish()
+  }
+  jacket(model,style,garmentSurface(body))
   if(style===1||style===4)cap(model,style)
   if(style===2)hood(model)
   if(style===3||style===5||style===6)hair(model,style)

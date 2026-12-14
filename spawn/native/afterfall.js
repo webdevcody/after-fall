@@ -21,6 +21,7 @@ function connect(panel) {
   panel.look.turn = panel.heading = layout.spawn[2]
   panel.look.tilt = panel.pitch = -.04
   panel.forward = panel.horizontal = 0
+  panel.pinned = panel.grabbed = false
   panel.mode = 'menu'
   panel.look.locked = false
   owner = me
@@ -115,6 +116,7 @@ function present(player, dt) {
   panel.selectedSlot = s.selectedSlot
   panel.aiming = s.aiming
   panel.grabbed = s.grabbed
+  panel.pinned = !!s.pinned
   panel.reloading = s.reloading
   panel.remaining = s.remaining
   panel.wave = s.wave

@@ -30,7 +30,8 @@ The heartbeat and enemy swipe use the original waveforms in [physical.js](physic
 Web Audio synthesizes them on first use. The corresponding native MP3s use the
 same 32 kHz samples, and both versions use [the same timing](../../shared/trauma.js).
 
-[gear.js](gear.js) synthesizes equipment sounds, pickups, the runner warning
-and the boss calls. The browser generates those cues while loading the scene.
+[gear.js](gear.js) synthesizes equipment sounds, pickups, the runner warning,
+the boss calls and the leaper’s climbing, perch, dive and landing sounds.
+The browser generates those cues while loading the scene.
 The native MP3s render the same signals at 32 kHz mono. Both adapters use the
 same [mix levels and item pitches](../../shared/cues.js).

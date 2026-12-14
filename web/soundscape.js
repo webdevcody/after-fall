@@ -3,7 +3,9 @@ import {playerSounds} from './audio/actions.js'
 import {between, createMixer, loadRecordings, shelterAt} from './audio/mixer.js'
 import {createPerspective} from './audio/perspective.js'
 import {createPulse} from '../shared/trauma.js'
-import {cueGain, impactCue} from '../shared/cues.js'
+import {cueGain, impactCue, rooftopSounds} from '../shared/cues.js'
+
+const roofAction = {leaperClimb:'climb', leaperWatch:'watch', leaperPounce:'pounce', leaperLand:'land'}
 
 export function createSoundscape(ctx) {
   const {state} = ctx
@@ -15,6 +17,14 @@ export function createSoundscape(ctx) {
   let audio, mixer, actions, ambience, perspective, loaded = false
   let muted = state.muted, mode = state.mode, foot = 1, lastUI = -1
   let step, growl
+  const roof = rooftopSounds((name, gain, rate, position, range) => {
+    // The street collision test is two-dimensional. A call above the
+    // parapet reaches the street directly, but still muffles indoors.
+    const open = (name === 'pounce' || name === 'perch') && !shelterAt(ctx.camera.position)
+    const group = {}
+    mixer.play(name, gain, {position, range, rate, open, group})
+    return () => mixer.stop(group)
+  })
   const ready = loadRecordings(bank, controller.signal).then(() => {
     loaded = true
     startBed()
@@ -116,11 +126,12 @@ export function createSoundscape(ctx) {
       mode = data.mode
       mixer?.mode(mode)
       if (mode !== 'playing') {
-        actions?.reset(mode === 'paused')
+        actions?.reset(mode === 'paused', state.pinned)
         perspective?.reset()
         step = growl = null
         nextCue.clear()
         pulse.reset()
+        roof.reset()
       }
       return
     }
@@ -128,6 +139,7 @@ export function createSoundscape(ctx) {
       muted = data.muted
       mixer?.mute(muted)
       pulse.reset()
+      roof.reset()
       step = growl = null
       if (audio && !muted) click(.14, true)
       return
@@ -137,6 +149,7 @@ export function createSoundscape(ctx) {
       ambience?.reset()
       perspective?.reset()
       pulse.reset()
+      roof.reset()
     }
     if (mode === 'playing') actions.event(name,data)
     if (muted) return
@@ -174,6 +187,7 @@ export function createSoundscape(ctx) {
       }
       case 'kill':
         if (growl?.data.position === position) growl = null
+        if (data.role === 'leaper') roof.cancel(data.id)
         mixer.stop(position)
         if (!allow('kill',.12)) break
         voice('collapse', data, .38, .059)
@@ -181,6 +195,16 @@ export function createSoundscape(ctx) {
         break
       case 'growl':
       case 'aggro': growl = nearest(growl,data,name,17); break
+      case 'leaperClimb':
+      case 'leaperWatch':
+      case 'leaperPounce':
+      case 'leaperLand':
+        if (growl?.data.position === position) growl = null
+        roof.offer(data.pinned ? 'pin' : roofAction[name], data.id, position, ctx.camera.position)
+        break
+      case 'leaperCancel':
+        roof.cancel(data.id)
+        break
       case 'runnerRush':
         if (allow('rush',.21)) {
           if (growl?.data.position === position) growl = null
@@ -237,6 +261,7 @@ export function createSoundscape(ctx) {
     actions.update(dt, muted)
     if (muted) return
     perspective?.update(dt,time)
+    roof.flush(state.time)
     if (step && allow('step',step.distance < 4 ? .123 : .204)) footfall(step.data,true)
     if (growl && !state.grabbed && allow('growl',.72)) {
       const alert = growl.name === 'aggro'

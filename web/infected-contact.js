@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {roofVisible} from '../shared/leaper.js'
 import {limbBits} from '../shared/actors/infected-segments.js'
 import {isMelee,meleeContacts,weaponDamage} from '../shared/campaign.js'
 
@@ -26,7 +27,7 @@ function contact(a,ray,reach) {
   const approach=avg.sub(ray.origin)
   if(reach) {
     const range=hypot(approach.x,approach.z)
-    if(range>reach || approach.normalize().dot(ray.direction)<.5) return null
+    if(range>reach || ((a.leap||a.drop) && approach.length()>reach) || approach.normalize().dot(ray.direction)<.5) return null
     const point=a.root.position.clone()
     point.y+=a.crawling ? .34*a.scale : clamp(ray.origin.y+ray.direction.y*range-point.y,.48,1.49*a.scale)
     return {distance:range, point, headshot:false,bone:'Chest'}
@@ -83,7 +84,9 @@ export function resolveContacts(ctx,actors,kind,apply) {
     for(const a of actors) {
       if(a.hp<=0) continue
       const hit=contact(a,ray)
-      if(!hit || (best && hit.distance>=best.distance) || !ctx.visible(camera.position,hit.point)) continue
+      if(!hit || (best && hit.distance>=best.distance))continue
+      if(!ctx.visible(camera.position,hit.point) &&
+        !(a.leap && roofVisible(ctx.level,a.leap.roof,camera.position,hit.point)))continue
       best=hit
       target=a
     }

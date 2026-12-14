@@ -24,7 +24,7 @@ export function waveBonus(completedWave){
 }
 
 export function pointsForKill({kind,role,points,headshot},weapon){
-  const base=points??(role==='boss'?750:role==='runner'?125:kind==='mutant'?175:100)
+  const base=points??(role==='boss'?750:role==='leaper'?185:role==='runner'?125:kind==='mutant'?175:100)
   const melee=weapon==='knife'||weapon==='sword'||weapon==='sledge'
   return base+(headshot?50:0)+(melee?75:0)
 }
@@ -66,6 +66,11 @@ export function spawnPicker(ctx,random=Math.random){
   const last=new Map()
   return (kind,serial,recycle=false)=>{
     const {level,camera,state,survivors}=ctx
+    if(kind==='leaper'){
+      // Missing, exhausted or occupied rooftops cannot hold up the queue.
+      if(survivors.rooftop?.(recycle))return true
+      kind='zombie'
+    }
     const p=camera.position,yaw=camera.rotation.y
     const options=[]
     for(const [i,[x,z]] of level.spawnPoints.entries()){

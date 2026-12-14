@@ -6,6 +6,7 @@ import {cases,caseMarks} from '../shared/case-marks.js'
 import {playerState,equipment,isMelee} from '../shared/campaign.js'
 import {createPickupModel} from '../shared/models/arena-models.js'
 import {handMotion} from '../shared/hand-motion.js'
+import {cradleWrist} from '../shared/hold-motion.js'
 
 // Exercise the actual model and camera in Node. Only painting texture pixels
 // and submitting GL calls are skipped.
@@ -130,6 +131,63 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
   state.weapon='knife'
   step(20)
   assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
+})
+
+for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs joined throughout its action',t=>{
+  const {state,vm,camera,overlay}=fixture(t,id)
+  const object=name=>overlay.getObjectByName(name)
+  const left=object('Cupped glove'),right=object('Fitted hand')
+  const cuffs=[
+    [left,new T.Vector3(...cradleWrist),object('Left sleeve')],
+    [right,new T.Vector3(3,-.47,7.16),object('Right sleeve')]
+  ]
+  const rest=left.position.clone()
+  const previous=rest.clone()
+  const duration=equipment[id].reload
+  let excursion=0
+  for(let i=0;i<=240;i++){
+    camera.aspect=i<90?16/9:i<180?2/3:21/9
+    camera.rotation.set(.56*Math.sin(i*.1),-.034*i,.077*Math.cos(i*.15),'YXZ')
+    state.aiming=i<29||i>204
+    state.crouching=i>=94&&i<155
+    state.moving=i<174
+    if(i===30)vm.event('shot',{weapon:id})
+    if(i===60)vm.event('reload',{duration})
+    if(i===210)vm.event('reloadEnd')
+    vm.update(duration/144)
+    vm.render()
+    assert.ok(left.visible&&right.visible&&!object('Support glove').visible&&!object('Grip hand').visible)
+    for(const [hand,point,sleeve] of cuffs){
+      const wrist=hand.localToWorld(point.clone())
+      const cuff=sleeve.getWorldPosition(new T.Vector3())
+      assert.ok(wrist.distanceTo(cuff)<1e-8,'visible wrist separated on frame '+i)
+    }
+    if(i<=60||i>=204)assert.ok(rest.distanceTo(left.position)<1e-8)
+    assert.ok(previous.distanceTo(left.position)<1,'hand skipped a frame at '+i)
+    excursion=Math.max(excursion,rest.distanceTo(left.position))
+    previous.copy(left.position)
+  }
+  assert.ok(excursion>(id==='scatter'?4:14))
+})
+
+test('pin braces both palms around the center, then releases back to a fitted grip',t=>{
+  const {state,vm,overlay,model}=fixture(t,'ak')
+  const left=overlay.getObjectByName('Shove left')
+  const right=overlay.getObjectByName('Shove right')
+  const hold=overlay.getObjectByName('Cupped glove')
+  const step=n=>{for(let i=0;i<n;i++)vm.update(1/60);vm.render()}
+  state.grabbed=state.pinned=true
+  vm.event('grab')
+  step(8)
+  assert.ok(left.visible&&right.visible&&!hold.visible&&!model.visible)
+  assert.ok(left.position.x<-14&&right.position.x>14&&left.position.y<right.position.y)
+  const brace=left.position.z
+  state.grabbed=state.pinned=false
+  vm.event('shove')
+  step(10)
+  assert.ok(left.position.z<brace-20)
+  step(20)
+  assert.ok(hold.visible&&model.visible&&!left.visible&&!right.visible)
 })
 
 test('world pickups are centered, small and inexpensive to draw',()=>{

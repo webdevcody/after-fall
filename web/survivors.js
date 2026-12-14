@@ -7,6 +7,7 @@ import {pursuit} from '../shared/pursuit.js'
 import {attackStyle,attackProfile,strikeLands} from '../shared/combat.js'
 import {isMelee} from '../shared/campaign.js'
 import {runnerPace,canShock,shock,shockDamage} from '../shared/threats.js'
+import {advanceDrop,advanceLeap,beginDrop,beginLeap,leapTiming,roofEntries,roofVisible} from '../shared/leaper.js'
 import {createPulse} from './pulse.js'
 import {advanceWalk} from '../shared/actors/infected-motion.js'
 
@@ -40,7 +41,7 @@ export function createSurvivors(ctx) {
   const activeBoss=()=>actors.some(a=>a.role==='boss' && a.hp>0)
   const clock=a=>state.time??a.alive
   state.grabbed=false
-  state.lowGrab=false
+  state.lowGrab=state.pinned=false
 
   function shade(a,fall=0) {
     const {position:p,scale:s,id}=a, angle=a.root.rotation.y
@@ -49,19 +50,49 @@ export function createSurvivors(ctx) {
     else centre.copy(p)
     fx.shade(id,centre.x,centre.z,angle,1.14*s,(.86+1.74*fall)*s)
   }
-  function spawn(x,z,kind) {
+  function playerFeet() {
+    const y=level.height(player.x,player.z)
+    return {x:player.x,z:player.z,y:state.grounded===false ? max(y,player.y-1.57) : y}
+  }
+
+  function rooftop(replace=false) {
+    if(actors.some(a=>a.hp>0 && a.leap))return false
+    for(const roof of roofEntries(level,[playerFeet()])) {
+      const [x,,z]=roof.base
+      if(replace ? recycle(x,z,'leaper',roof) : spawn(x,z,'leaper',roof))return true
+    }
+    return false
+  }
+
+  function arrived(a,roof) {
+    a.leap=a.drop=null
+    if(roof) {
+      a.leap=beginLeap(roof)
+      a.position.y=roof.base[1]
+      a.root.rotation.y=a.leap.yaw
+      transition(a,'climb',leapTiming.climb)
+      fx.shade(a.id,0,0,0,0,0)
+      cue('leaperClimb',a)
+    } else {
+      shade(a)
+      if(a.role==='boss')cue('bossArrival',a)
+    }
+  }
+
+  function spawn(x,z,kind,roof=null) {
     if(kind==='boss' && activeBoss())return true
     if(disposed || count>=livingLimit) return false
+    if(kind==='leaper' && !roof)return rooftop()
     const a=pool.spawn(x,z,kind)
     if(!a) return false
     count++
-    shade(a)
-    if(a.role==='boss')cue('bossArrival',a)
+    arrived(a,roof)
     return true
   }
-  function recycle(x,z,kind) {
+  function recycle(x,z,kind,roof=null) {
     if(disposed || state.mode!=='playing' || holder) return false
     if(kind==='boss' && activeBoss())return true
+    if(kind==='leaper' && !roof)return rooftop(true)
     camera.getWorldDirection(forward)
     let best=null,far=16
     for(const a of actors) {
@@ -81,17 +112,16 @@ export function createSurvivors(ctx) {
     if(!best) return false
     const a=pool.spawn(x,z,kind,best)
     if(!a) return false
-    shade(a)
-    if(a.role==='boss')cue('bossArrival',a)
+    arrived(a,roof)
     return true
   }
-  function cue(name,a) {
+  function cue(name,a,extra) {
     const data={id:a.combatId,role:a.role,kind:a.kind,position:a.position}
     if(name==='enemyAttack'||name==='swipe') {
       data.style=a.styleName
       data.contact=a.profile.contact
     }
-    ctx.emit(name,data)
+    ctx.emit(name,extra?{...data,...extra}:data)
   }
   function attack(kind) {
     if(disposed || state.mode!=='playing' || holder) return false
@@ -99,6 +129,13 @@ export function createSurvivors(ctx) {
       const {point,headshot,bone,limb}=hit
       a.hp-=damage
       const killed=a.hp<=0
+      if(a.leap) {
+        cue('leaperCancel',a)
+        if(windup===a)windup=null
+        if(!killed || !a.physics)a.drop=beginDrop(level,a.leap,a.position)
+        a.leap=null
+      }
+      if(killed && a.physics)a.drop=null
       a.body.hurt(point,bone)
       const impulse=kind==='sledge'?1.65:kind==='sword'?1.1:isMelee(kind)?.75:
         kind==='scatter'?1.45:headshot?1.25:1
@@ -129,9 +166,10 @@ export function createSurvivors(ctx) {
       if(killed) {
         count--
         transition(a,'fall',1.14)
-        ctx.emit('kill',{kind:a.kind,role:a.role,points:a.points,position:a.position,headshot,weapon:kind})
+        ctx.emit('kill',{id:a.combatId,kind:a.kind,role:a.role,points:a.points,position:a.position,headshot,weapon:kind})
       } else if(staggered) {
-        transition(a,'hit',dropped ? .87 : a.mutant ? .31 : .37)
+        transition(a,'hit',max(a.drop?a.drop.duration+.21:0,dropped ? .87 : a.mutant ? .31 : .37))
+        if(a.drop)a.cooldown=max(a.cooldown,a.drop.duration+.9)
         a.brace=a.mutant ? 1.35 : .48
         a.push.copy(direction).multiplyScalar(dropped ? .72 : a.mutant ? .72 : 1.39)
       }
@@ -139,6 +177,7 @@ export function createSurvivors(ctx) {
   }
 
   function fall(a,dt) {
+    if(a.drop && advanceDrop(a.drop,dt,a.position))a.drop=null
     if(a.elapsed>8) {
       // Settle into the road over the last second before returning this rig
       // to the pool. A replacement never inherits its old contact patch.
@@ -162,12 +201,13 @@ export function createSurvivors(ctx) {
     if(a.settled) fx.pool(centre.x,centre.z,min(.77,.72*a.scale))
   }
 
-  function grab(a) {
+  function grab(a,pin=false) {
     holder=a
     state.grabbed=true
     state.lowGrab=a.crawling
-    transition(a,'grab')
-    a.hurtAt=.9
+    state.pinned=pin
+    transition(a,pin?'pin':'grab')
+    a.hurtAt=pin?leapTiming.firstHurt:.9
     a.velocity=0
     cue('grab',a)
   }
@@ -176,7 +216,7 @@ export function createSurvivors(ctx) {
     const a=holder
     holder=null
     state.grabbed=false
-    state.lowGrab=false
+    state.lowGrab=state.pinned=false
     grace=1.65
     releasePoint.copy(player)
     thrown=shoved ? a : null
@@ -194,6 +234,11 @@ export function createSurvivors(ctx) {
     return true
   }
   function cancelGrab() {
+    if(state.mode==='paused' && (state.pinned || windup?.leap))return false
+    if(windup?.leap) {
+      windup.leap.armed=false
+      cue('leaperCancel',windup)
+    }
     windup=null
     followUp=false
     thrown=null
@@ -216,7 +261,7 @@ export function createSurvivors(ctx) {
     if(!dist) return false
     ctx.move(p,dist*a.push.x,dist*a.push.z,a.radius)
     for(const other of actors) {
-      if(other===a || other.hp<=0) continue
+      if(other===a || other.hp<=0 || other.leap || other.drop) continue
       const q=other.position,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz)
       const squeeze=a.radius+other.radius+.09-d
       if(squeeze<=0 || d<.001) continue
@@ -255,7 +300,7 @@ export function createSurvivors(ctx) {
     // Curve around a slower neighbour. Pick a consistent side when one is
     // directly ahead so two queued actors don't keep swapping directions.
     for(const other of actors) {
-      if(a===other || other.hp<=0) continue
+      if(a===other || other.hp<=0 || other.leap || other.drop) continue
       const x=p.x-other.position.x, z=p.z-other.position.z
       const distance=hypot(x,z)
       if(distance<2.3) packed=max(packed,1-smoothstep(distance,.65,2.3))
@@ -324,7 +369,7 @@ export function createSurvivors(ctx) {
     // Remove just the inward motion when shoulder space runs out. The
     // remaining tangential movement still advances the walk cycle.
     for(const other of actors) {
-      if(a===other || other.hp<=0) continue
+      if(a===other || other.hp<=0 || other.leap || other.drop) continue
       const x=p.x-other.position.x, z=p.z-other.position.z
       const distance=hypot(x,z)
       const gap=distance-a.radius-other.radius-.061
@@ -344,6 +389,42 @@ export function createSurvivors(ctx) {
     return moved>.0001
   }
 
+  function traverse(a,dt) {
+    const l=a.leap
+    const ready=!holder && grace<=0 && !rearm && (!windup || windup===a)
+    const action=advanceLeap(level,l,dt,a.position,[{id:1,feet:playerFeet(),ready}])
+    a.root.rotation.y=l.yaw
+    if(windup===a && !l.armed) {
+      windup=null
+      cue('leaperCancel',a)
+    }
+    if(a.action!==action) {
+      if(action==='watch') {
+        transition(a,action,leapTiming.watch)
+        cue('leaperWatch',a)
+      } else if(action==='pounce') {
+        transition(a,action,leapTiming.pounce)
+        if(l.armed) {
+          windup=a
+          cue('leaperPounce',a,{contact:leapTiming.pounce})
+        }
+      } else {
+        if(windup===a)windup=null
+        const pinned=action==='pin'
+        a.leap=null
+        shade(a)
+        cue('leaperLand',a,{pinned})
+        if(pinned)grab(a,true)
+        else {
+          transition(a,'land',leapTiming.land)
+          a.cooldown=a.duration+.6
+        }
+      }
+    }
+    a.body.pose(dt)
+    a.physics?.update(dt)
+  }
+
   function animate(a,dt) {
     if(!a.root.visible) return
     a.elapsed+=dt
@@ -352,6 +433,17 @@ export function createSurvivors(ctx) {
     a.cooldown-=dt
     a.brace-=dt
     const p=a.position
+    if(a.leap)return traverse(a,dt)
+    if(a.drop) {
+      if(advanceDrop(a.drop,dt,p)) {
+        a.drop=null
+        shade(a)
+      }
+      a.body.pose(dt,a.crawling)
+      if(a.crawling)a.crawl.pose(dt)
+      a.physics?.update(dt)
+      return
+    }
     const dx=player.x-p.x, dz=player.z-p.z, d=hypot(dx,dz)
     a.eyeHeight=(player.y-p.y)/a.scale
     a.distance=d/a.scale
@@ -370,7 +462,9 @@ export function createSurvivors(ctx) {
     let moved=false
     eye.copy(p)
     eye.y+=(a.crawling ? .37 : 1.27)*a.scale
-    if(a.action==='grab') {
+    if(a.action==='land' && a.elapsed<a.duration) {
+      a.velocity=0
+    } else if(a.action==='grab' || a.action==='pin') {
       turn(a,dx,dz,dt)
       if(a.elapsed>=a.hurtAt) {
         a.hurtAt+=1.15
@@ -430,9 +524,9 @@ export function createSurvivors(ctx) {
         if(counter)followUp=false
         let style=counter ? 'swipeR' : attackStyle(a.combatId,a.attempt++,a.crawling)
         // Never telegraph a hit with an absent arm.
-        if((a.lost&3)===3)style=(a.role==='runner'||a.role==='boss')?'maul':'grab'
+        if((a.lost&3)===3)style=(a.role==='runner'||a.role==='boss'||a.role==='leaper')?'maul':'grab'
         else if(style!=='grab' && (a.lost&3))style=a.lost&1 ? 'swipeR' : 'swipeL'
-        if((a.role==='runner'||a.role==='boss') && style==='grab')style='maul'
+        if((a.role==='runner'||a.role==='boss'||a.role==='leaper') && style==='grab')style='maul'
         if(slam && !counter) {
           style='shock'
           a.shockReady=clock(a)+shock.cooldown
@@ -465,6 +559,7 @@ export function createSurvivors(ctx) {
 
   function blockPlayer(pos,radius) {
     for(const a of actors) if(a.hp>0) {
+      if(a.leap || a.drop)continue
       if(a.crawling && pos.y-a.position.y>2.07)continue
       const dx=pos.x-a.position.x,dz=pos.z-a.position.z
       const stop=radius+a.radius+.19,d=hypot(dx,dz)
@@ -488,7 +583,7 @@ export function createSurvivors(ctx) {
       if(d>=range || dx*forward.x+dy*forward.y+dz*forward.z<.6*d) continue
       eye.copy(p)
       eye.y+=height
-      if(!ctx.visible(player,eye))continue
+      if(!ctx.visible(player,eye) && !(a.leap&&roofVisible(level,a.leap.roof,player,eye)))continue
       closest=p
       range=d
     }
@@ -512,7 +607,7 @@ export function createSurvivors(ctx) {
       return {id:a.id,kind:a.kind,role:a.role,hp:a.hp,action:a.action,attackStyle:a.styleName,lost:a.lost,crawling:a.crawling,
         position:a.position.clone(),bones}
     })} : {}),
-    ready:pool.ready,spawn,recycle,attack,blockPlayer,nearest,remaining:()=>count,
+    ready:pool.ready,spawn,recycle,rooftop,attack,blockPlayer,nearest,remaining:()=>count,
     grabber:()=>holder?.position??null,grabFocus,visibleThreat,shove,cancelGrab,
     event(name) {
       if(name==='pause'||name==='death'||(name==='mode' && state.mode!=='playing')) cancelGrab()
@@ -521,7 +616,7 @@ export function createSurvivors(ctx) {
       if(disposed) return
       if(state.mode!=='playing' || state.health<=0) { cancelGrab();return }
       if(dt<=0) return
-      if(windup && windup.action!=='lunge')windup=null
+      if(windup && windup.action!=='lunge' && windup.action!=='pounce')windup=null
       rearm=max(0,rearm-dt)
       rushDelay=max(0,rushDelay-dt)
       grace=max(0,grace-dt)
@@ -539,6 +634,7 @@ export function createSurvivors(ctx) {
     dispose() {
       if(disposed) return
       disposed=true
+      release(false)
       cancelGrab()
       count=0
       fx.dispose()
