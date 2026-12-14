@@ -31,7 +31,9 @@ export function controls(ctx){
     if(state.grabbed)return
     const sensitivity=.00215*state.sensitivity*(state.aiming?.65:1)
     camera.rotation.y-=dx*sensitivity
-    camera.rotation.x=T.MathUtils.clamp(camera.rotation.x-dy*sensitivity,-1.48,1.48)
+    // Clamp only the player's angle. Temporary camera offsets can extend
+    // above or below it without altering the next manual input.
+    camera.rotation.x=T.MathUtils.clamp(camera.rotation.x-addedPitch-dy*sensitivity,-1.48,1.48)+addedPitch
     input.dx+=dx
     input.dy+=dy
   }
@@ -121,6 +123,7 @@ export function controls(ctx){
     fallen=null
     addedPitch=0
     lastYaw=yaw
+    state.strideWeight=state.stridePhase=state.shotLift=0
     state.roll=state.deathElapsed=state.breathPhase=state.exertion=0
     camera.updateProjectionMatrix()
   }
@@ -128,6 +131,7 @@ export function controls(ctx){
     syncAim()
     const pos=camera.position
     camera.rotation.x-=addedPitch
+    addedPitch=0
     look((down('ArrowRight')-down('ArrowLeft'))*dt*670,(down('ArrowDown')-down('ArrowUp'))*dt*670)
     state.crouching=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight')
     state.running=!state.crouching&&!state.aiming&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
@@ -170,7 +174,7 @@ export function controls(ctx){
       distance+=travel
       if(distance>=(state.running?1.22:.9)){
         emit('step',{position:pos.clone(),running:state.running,crouching:state.crouching,wet})
-        distance=0
+        distance%=state.running?1.22:.9
       }
     }else{
       vy-=15.8*dt

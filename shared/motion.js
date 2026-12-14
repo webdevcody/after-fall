@@ -15,26 +15,50 @@ function follow(track,target,rate,dt){
   return track.x
 }
 
+// The lens settles before the next action can be accepted. This offset
+// never feeds the input angle or carries over to the next animation.
+const response={pistol:[.012,.158],deagle:[.019,.183],carbine:[.008,.098],
+  ak:[.011,.134],scatter:[.021,.208]}
+
 // Keep player heading and collision independent of lens movement. Pitch impulses
 // are removed by controls before applying the next frame's look delta.
 export function carriage(){
-  let phase=0,pace=0,bank=0,kick=0,bump=0,roll=0
+  let phase=0,pace=0,bank=0,kick=0,bump=0,roll=0,age=1
   const lead={x:0,v:0},settle={x:0,v:0}
   let interrupted=false
   function event(name){
+    if(name==='shot')age=0
+    if(name==='grab'||name==='weapon'||name==='death')age=1
     if(name==='land')bump=-.078
     if(name==='grab'||name==='hurt')kick=.061
     if(name==='shove')kick=-.047
   }
   function update(s,dt,turn,strafe){
     const amount=s.reducedMotion?0:s.aiming?.24:1
-    const target=s.grounded&&!s.grabbed?Math.min(s.speed/3.4,1.45):0
-    phase+=target*dt*(s.running?9.2:11.1)
-    pace=damp(pace,target,12,dt)
-    bank=damp(bank,clamp(turn,-4,4)*.011-strafe*.026,9,dt)
-    roll=damp(roll,bank+.024*Math.sin(phase)*pace+kick*1.8,18,dt)
-    const breath=Math.sin(s.breathPhase??0)*(.002+.004*(s.exertion??0))
-    const bob=Math.cos(phase*2+.28)*pace
+    // The eye and the gloves follow the same planted stride, offset in
+    // phase. Accumulate actual travel, so a wall or a stop halts the gait.
+    const travel=s.grounded&&!s.grabbed&&!s.pinned&&s.moving!==false?
+      clamp(s.speed||0,0,s.crouching?1.55:s.running?5.1:2.85):0
+    phase=(phase+Math.PI*dt*travel/(s.running?1.22:.9))%(2*Math.PI)
+    const target=travel/5.1
+    pace=damp(pace,target,target>pace?10:18,dt)
+    s.stridePhase=phase
+    s.strideWeight=pace
+    const lean=clamp(turn,-3.6,3.6)*.0078-strafe*.013*pace
+    bank=damp(bank,lean,10,dt)
+    roll=damp(roll,bank+.0063*Math.sin(phase-.34)*pace+kick*1.8,18,dt)
+    const breath=Math.sin(s.breathPhase??0)*(.0015+.0027*(s.exertion??0))
+    const landing=phase*2
+    const bob=pace*(.84*Math.cos(landing-.42)-.16*Math.cos(2*landing-.84))
+    const nod=pace*Math.cos(landing-1.2)
+    age+=dt
+    const pulse=response[s.weapon]
+    let lift=0
+    if(pulse&&age<pulse[1]&&!s.reducedMotion&&!s.grabbed&&!s.pinned){
+      const t=age/pulse[1],attack=clamp(t*3.6,0,1)
+      lift=pulse[0]*attack*(2-attack)*(1-t*t)**3*(s.aiming?.72:1)
+    }
+    s.shotLift=lift
     kick=damp(kick,0,11,dt)
     bump=damp(bump,0,10,dt)
     // Carry the authored shoulder arc into the horizon only. Rotation
@@ -62,8 +86,8 @@ export function carriage(){
     s.shoulderRise=rise*(rise>0?5.4:1.56)
     s.roll=(roll+shoulder)*amount-rise*(rise>0?.037:.021)
     return {
-      pitch:amount*(breath+kick+.008*bob+.32*bump),
-      height:amount*(.026*bob+breath*1.4+bump)
+      pitch:lift+amount*(breath+kick+.0029*nod+.32*bump),
+      height:amount*(.016*bob+breath*1.3+bump)
     }
   }
   return {event,update}
