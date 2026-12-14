@@ -14,6 +14,13 @@ test('standing hit zones rotate with the walker and missing limbs stop catching 
       z: e.z - x * Math.sin(yaw) * e.scale + 3 * Math.cos(yaw)
     }, yaw, 0, 1, false)
     assert.equal(hit(0, 1.63).part, -1)
+    assert.equal(hit(0, 1.63).zone, 'head')
+    assert.equal(hit(0, .87).zone, 'waist')
+    assert.equal(hit(.11, 1.23).zone, 'chest')
+    assert.equal(hit(.11, 1.23).side, -1)
+    assert.equal(hit(-.11, 1.23).side, 1)
+    assert.equal(hit(0, 1.23).side, 0)
+    assert.equal(hit(.31, 1.12).zone, 'limb')
     assert.equal(hit(0, 1.14).part, 0)
     assert.equal(hit(.31, 1.12).part, 1)
     assert.equal(hit(-.31, 1.1).part, 2)
@@ -34,6 +41,9 @@ test('a leg hit produces a living crawler with lower hit zones and one-press esc
   g.enemies.length = 1
   g.step(.016, { pitch: Math.atan2(.39 - 1.57, 2), yaw: -.06, pressed: { fire: true } })
   assert.equal(victim.severed, 4)
+  assert.equal(victim.hitWeapon, 'pistol')
+  assert.equal(victim.hitZone, 'limb')
+  assert.equal(victim.hitSide, -1)
   assert.equal(victim.hp, 34)
   assert.equal(victim.crawling, true)
   const before = victim.z
@@ -52,4 +62,11 @@ test('a leg hit produces a living crawler with lower hit zones and one-press esc
   assert.equal(victim.action, 'shove')
   for (let i = 0; i < 30; i++) g.step(1 / 60)
   assert.ok(g.camera.basePitch > -.53)
+})
+
+test('prone labels follow the contact surface, independent of world height', () => {
+  const e = { x: 0, y: 2, z: 0, yaw: 0, scale: 1, crawling: true, crawlAt: 0 }
+  const see = z => contact(e, { x: -3, y: 2.17, z }, -Math.PI/2, 0, 1, false)
+  assert.equal(see(-.1).zone, 'waist')
+  assert.equal(see(.06).zone, 'chest')
 })

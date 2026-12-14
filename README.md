@@ -29,7 +29,7 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | Check status | Hold Tab |
 | Pause or resume | Escape |
 
-The flashlight starts on. The default immersive display leaves most of the view clear. Select **Classic** in settings for continuous readouts. **Reduced motion** follows your system preference until changed and disables camera sway, directional smear, lightning and the falling camera.
+The flashlight starts on. The default immersive display leaves most of the view clear. Select **Classic** in settings for continuous readouts. **Reduced motion** follows your system preference until changed and disables camera sway, directional smear, lightning and the falling camera. It also softens the mist and reduces the number of fragments on infected hits. The standalone version shows graphic damage to infected, including dismemberment. The Spawn edition uses stylized debris and fading silhouettes.
 
 Watch the shoulders. A sideways swing or overhead strike can be dodged during the windup. If the screen turns red and your heartbeat speeds up, break away. After five seconds without damage, health recovers gradually while you are free.
 

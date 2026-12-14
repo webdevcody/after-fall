@@ -2,6 +2,7 @@ import {
   Bone, BufferGeometry, DetachedBindMode, DoubleSide, Group, MeshStandardMaterial,
   Quaternion, Skeleton, SkinnedMesh, Vector3
 } from 'three'
+import { fracture } from './fracture.js'
 import { bodyContacts } from '../shared/actors/body-contact.js'
 import { limbBits, splitInfected } from '../shared/actors/infected-segments.js'
 
@@ -186,13 +187,17 @@ export function createSeverance(actor, bones, level, scene) {
         bone.visible = false
         return true
       },
+      breakAt({zone,side}) {
+        const bone=zone==='head'?bones.Head:side?bones[side<0?'UpperArmL':'UpperArmR']:zone==='waist'?bones.Spine:bones.Chest
+        if(bone?.visible){hidden.push(bone);bone.visible=false}
+      },
       update() {}, reset, dispose: reset
     }
   }
   if (!flying.has(scene)) flying.set(scene, new Set())
   const crowd = flying.get(scene)
   let mask = 0, disposed = false
-  function sever(limb, direction, force = 1) {
+  function sever(limb, direction, force = 1, shatter = false) {
     const bit = limbBits[limb]
     if (disposed || !bit || (mask & bit)) return false
     actor.root.updateWorldMatrix(true, true)
@@ -209,6 +214,7 @@ export function createSeverance(actor, bones, level, scene) {
       mesh.add(cap)
       attached.push(cap)
     }
+    if (shatter) return true
     if (crowd.size >= pieceLimit) crowd.values().next().value.retire()
     const fragment = chunk(actor, bones, level, sources, bit, direction, force)
     fragment.retire = () => {
@@ -221,11 +227,32 @@ export function createSeverance(actor, bones, level, scene) {
     scene.add(fragment.root)
     return true
   }
+  const breaks=[]
+  function breakAt({zone,side,mask:removed}) {
+    if(disposed||breaks.length||!(removed&112))return
+    // No armor panel or old cuff should remain on a deleted shoulder.
+    for(const cap of attached)if(limbBits[cap.name.slice(6)]&removed)cap.visible=false
+    for(const {mesh,data} of sources){
+      const cut=fracture(mesh,zone,side)
+      breaks.push(cut)
+      mesh.geometry=cut.geometry
+      if(!cut.cap)continue
+      const cap=new SkinnedMesh(cut.cap,data.surface)
+      cap.name='Torn '+zone
+      cap.bind(mesh.skeleton,mesh.bindMatrix)
+      cap.frustumCulled=false
+      cap.receiveShadow=true
+      mesh.add(cap)
+      attached.push(cap)
+    }
+  }
   function update(dt) {
     for (const piece of pieces) if (!piece.update(dt)) piece.retire()
   }
   function reset() {
-    if (!mask) return
+    if (!mask && !breaks.length) return
+    for(const cut of breaks){cut.geometry.dispose();cut.cap?.dispose()}
+    breaks.length=0
     for (const piece of pieces) piece.retire()
     for (const cap of attached) cap.removeFromParent()
     for (const { mesh, data } of sources) mesh.geometry = data.original
@@ -238,5 +265,5 @@ export function createSeverance(actor, bones, level, scene) {
     disposed = true
     for (const { data } of sources) data.release()
   }
-  return { sever, update, reset, dispose }
+  return { sever, breakAt, update, reset, dispose }
 }

@@ -1,5 +1,5 @@
 // Bake the live game's two-handed attacks and impact simulation as native clips.
-// Run node spawn/creatures/generate.mjs to refresh the two native assets.
+// Run node spawn/creatures/generate.mjs to refresh the rigs and their mask.
 import { readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { Group, Vector3, Quaternion } from 'three'
@@ -10,6 +10,7 @@ import { createBodyPhysics } from '../../shared/actors/body-physics.js'
 import { recordCrawl } from './crawl.mjs'
 import { parts as addParts } from './parts.mjs'
 import { variants } from './variants.mjs'
+import { weathering, pattern } from './weathering.mjs'
 import { crestGeometry } from '../../shared/actors/crest.js'
 import { threatMotion } from '../../shared/actors/threat-motion.js'
 import { leaperMotion, leapClips } from '../../shared/actors/leaper-motion.js'
@@ -253,7 +254,8 @@ async function generate(name) {
     if(type==='SCALAR'){doc.accessors[id].min=[data[0]];doc.accessors[id].max=[data.at(-1)]}
     return id
   }
-  addParts(doc,source,append)
+  const { geometry, torso }=addParts(doc,source,append)
+  const mask=pattern(geometry,torso)
   const mutant=name==='mutant'
   variants(doc,source,append,mutant)
   if(mutant) {
@@ -357,5 +359,7 @@ async function generate(name) {
   assert.deepEqual(JSON.parse(json).asset,JSON.parse(original.subarray(20,20+header)).asset)
   writeFileSync(new URL(name+'.glb',import.meta.url),out)
   console.log(name,doc.animations.length,out.length)
+  return mask
 }
-for(const name of ['walker','mutant']) await generate(name)
+const walker=await generate('walker'), mutant=await generate('mutant')
+writeFileSync(new URL('weathering.png',import.meta.url),weathering(walker,mutant))

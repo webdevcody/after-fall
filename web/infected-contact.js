@@ -95,10 +95,29 @@ export function resolveContacts(ctx,actors,kind,apply) {
     if(record) {
       record.samples++
       if(best.headshot && !record.best.limb)record.best=best
-    } else hits.set(target,{samples:1,best,direction:ray.direction.clone()})
+    } else hits.set(target,{samples:1,best,first:best,direction:ray.direction.clone()})
   }
-  for(const [a,{samples,best,direction}] of hits) {
+  for(const [a,{samples,best,direction,first}] of hits) {
+    // Critical bonus stays unchanged, but feedback follows the first contact.
+    best.firstPoint=first.point
+    best.firstBone=first.bone
+    best.firstHead=first.headshot
     apply(a,best,direction,weaponDamage(kind,samples,best.headshot,best.limb))
   }
   return hits.size>0
+}
+
+// Resolve the signed offset against the animated torso rather than the
+// camera. A turning or crawling actor keeps its own left and right.
+export function contactZone(bones,point,headshot) {
+  const joint=name=>new V().setFromMatrixPosition(bones[name].matrixWorld)
+  const pelvis=joint('Pelvis'),chest=joint('Chest'),up=chest.sub(pelvis)
+  const offset=point.clone().sub(pelvis)
+  const t=offset.dot(up)/Math.max(.0001,up.lengthSq())
+  const across=joint('UpperArmL').sub(joint('UpperArmR'))
+  const width=across.length()
+  across.normalize()
+  const x=offset.addScaledVector(up,-t).dot(across)
+  return {region:headshot?'head':t<.74?'waist':'chest',
+    side:headshot||Math.abs(x)<width*.16?0:x>0?-1:1,across}
 }

@@ -9,6 +9,7 @@ import { animate, chest, createSeat, distance } from './seat.js'
 import { contact } from './contact.js'
 import { isMelee, meleeContacts, resetPickup, syncPickup, weaponDamage } from '../shared/campaign.js'
 export { equipment, isMelee, swapDuration, pickupPrompt } from '../shared/campaign.js'
+export { rupture } from '../shared/rupture.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
 const spread = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.8, .8], [.8, -.8], [-.8, .8], [-.8, -.8]]
@@ -235,9 +236,11 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
         candidate = e
       }
       if (candidate) {
-        const hit = hits.get(candidate) || { count: 0, part: nearest.part, point: nearest.point }
+        const hit = hits.get(candidate) || { count: 0, ...nearest }
         hit.count++
-        if (nearest.part === -1 && !hit.part) { hit.part = -1; hit.point = nearest.point }
+        // A secondary critical sample may upgrade damage, but the burst
+        // stays on the first surface instead of jumping to that sample.
+        if (nearest.part === -1 && !hit.part) hit.part = -1
         hits.set(candidate, hit)
       }
     }
@@ -245,6 +248,12 @@ export function createMatch(layout, random = Math.random, emit = () => {}) {
       e.hitAt = time
       e.hitBy = game.id
       e.hitPart = hit.part
+      e.hitZone = hit.zone
+      e.hitSide = hit.side
+      e.hitWeapon = weapon
+      // Keep the world-space direction on the confirmed hit. Another
+      // player can switch equipment or leave before this frame is drawn.
+      e.hitTurn = camera.rotation.y
       e.hitCount++
       e.hitX = hit.point.x
       e.hitY = hit.point.y

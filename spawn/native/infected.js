@@ -4,7 +4,7 @@ import { model as worker } from './walker.js'
 import { model as mutation } from './mutant.js'
 import { infectedPose } from '../infected-pose.js'
 import { detach, clearParts, updateParts, appearance, modelHeight } from './injury.js'
-import { flashImpact, showPulse, updateTraces, resetTraces } from './traces.js'
+import { flashImpact, impactProfile, showPulse, updateTraces, resetTraces } from './traces.js'
 
 // One pair of stored rigs is shared by all the local render proxies. The
 // server owns health, timing and movement. Nothing here writes its snapshots.
@@ -144,6 +144,7 @@ export function infected(game, layout, dt) {
   }
   const { mode, time, teamSize, teamActive } = game.state
   const frozen = mode === 'paused' && !(teamSize > 1) || mode === 'dead' && !teamActive
+  const reduced = !!game.state.reducedMotion || (typeof me !== 'undefined' && !!me?.reduceFlashing)
   frame++
   let pulse = false
   for (const e of game.enemies) {
@@ -156,14 +157,22 @@ export function infected(game, layout, dt) {
     slot.seen = frame
     // Ignore a delayed movement snapshot after an authoritative death.
     if (slot.deathAt != null && e.action !== 'fall') continue
-    if (e.hitCount > slot.hits) {
+    const hit = e.hitCount > slot.hits
+    if (hit || slot.reduced !== reduced) {
+      slot.reduced = reduced
+      // Late arrivals and viewers changing preferences get the settled
+      // silhouette only. The room never sees a client-side cosmetic mask.
+      const effect = impactProfile(e, reduced)
+      slot.thing.injury.fracture = !reduced && e.hitWeapon && effect.mask >= 16 ? effect.mask : 0
+      if (hit && !frozen && time - e.hitAt < .2) flashImpact(e, layout, effect, reduced)
       slot.hits = e.hitCount
-      if (!frozen && time - e.hitAt < .2) flashImpact(e, layout)
     }
     const lost = e.severed || 0
     const changed = lost & ~slot.lost
     if (changed) {
-      if (e.severedAt == null || time - e.severedAt < .25) {
+      // New snapshots use the bounded cloth fragments. Only older rooms
+      // without impact metadata need the original debris fallback.
+      if (!e.hitWeapon && !reduced && !frozen && (e.severedAt == null || time - e.severedAt < .25)) {
         for (const bit of [1, 2, 4, 8]) if (bit & changed) detach(e, bit, time)
       }
       slot.lost |= lost

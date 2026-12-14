@@ -96,6 +96,28 @@ test('all threat roles, shock timing, rush cues and hit metadata fit inside the 
   assert.ok(data.every(Number.isFinite))
 })
 
+test('impact metadata survives role and seat changes without stealing a float or changing previous losses', () => {
+  const data = new Float32Array(enemyStride*2 + 1).fill(-11)
+  const fields = [['waist', 0], ['head', -1], ['limb', 8], ['chest', 0], ['chest', -1]]
+  for (const hitWeapon of Object.keys(equipment)) for (const [hitZone, hitPart] of fields) {
+    for (const hitSide of [-1,0,1]) {
+      const e = { id: 12, hitWeapon, hitZone, hitSide, hitPart, hitBy: 99, hitTurn: -2.35,
+        severed: 12, severedPart: 4, role: 'boss', hitCount: 9 }
+      writeEnemy(data, 1, e)
+      const { hitTurn, ...rest } = readEnemy(data, 1)
+      for (const key of Object.keys(e)) if (key !== 'hitTurn') assert.equal(rest[key], e[key], key)
+      assert.ok(Math.abs(hitTurn - Math.PI*2 - e.hitTurn) < Math.PI/256)
+      assert.equal(data[enemyStride-1], -11)
+      assert.equal(data.at(-1), -11)
+    }
+  }
+  writeEnemy(data, 1, { id: 12, severedPart: 8, hitPart: -1 })
+  const legacy = readEnemy(data, 1)
+  assert.equal(legacy.hitWeapon, undefined)
+  assert.equal(legacy.hitZone, 'head')
+  assert.equal(legacy.severedPart, 8)
+})
+
 test('three slot bindings survive rapid press/release and counter rollover without replaying stale input', () => {
   const panel = { pulse: 0, extra: 0, move: {}, look: {}, alternate: {} }
   const owner = { seat: 0, pulse: 0, extra: 0, age: 0 }

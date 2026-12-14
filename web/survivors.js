@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {infectedPool,livingLimit,slotLimit} from './infected-pool.js'
-import {resolveContacts} from './infected-contact.js'
+import {rupture} from '../shared/rupture.js'
+import {contactZone,resolveContacts} from './infected-contact.js'
 import {limbBits} from '../shared/actors/infected-segments.js'
 import {createImpacts} from './impacts.js'
 import {pursuit} from '../shared/pursuit.js'
@@ -127,6 +128,7 @@ export function createSurvivors(ctx) {
     if(disposed || state.mode!=='playing' || holder) return false
     return resolveContacts(ctx,actors,kind,(a,hit,direction,damage)=>{
       const {point,headshot,bone,limb}=hit
+      const at=hit.firstPoint??point
       a.hp-=damage
       const killed=a.hp<=0
       if(a.leap) {
@@ -136,7 +138,9 @@ export function createSurvivors(ctx) {
         a.leap=null
       }
       if(killed && a.physics)a.drop=null
-      a.body.hurt(point,bone)
+      const {region,side,across}=contactZone(a.body.bones,at,hit.firstHead??headshot)
+      const impact=rupture({weapon:kind,killed,headshot,limb,region,side,reduced:state.reducedMotion})
+      a.body.hurt(at,hit.firstBone??bone)
       const impulse=kind==='sledge'?1.65:kind==='sword'?1.1:isMelee(kind)?.75:
         kind==='scatter'?1.45:headshot?1.25:1
       if(a.role==='runner') {
@@ -151,7 +155,7 @@ export function createSurvivors(ctx) {
       if(winding && (killed || staggered))cue('bossCancel',a)
       if(limb) {
         a.lost|=limbBits[limb]
-        a.sever?.sever(limb,direction,impulse)
+        a.sever?.sever(limb,direction,impulse,true)
         if(dropped) {
           a.crawling=true
           a.crawl.begin()
@@ -160,8 +164,12 @@ export function createSurvivors(ctx) {
         }
       }
       a.physics?.impact(point,direction,impulse,killed,bone)
-      fx.burst(point,direction,killed||!!limb,headshot)
-      ctx.emit('hit',{position:point,enemyPosition:a.position,kind:a.kind,role:a.role,headshot,killed,weapon:kind,
+      if(killed&&(impact.mask&112)){
+        a.sever?.breakAt(impact)
+        a.body.shedOutfit?.()
+      }
+      fx.burst(at,direction,killed||!!limb,impact.zone==='head',impact,across)
+      ctx.emit('hit',{position:at,impact,enemyPosition:a.position,kind:a.kind,role:a.role,headshot,killed,weapon:kind,
         limb,lost:a.lost,crawling:a.crawling})
       if(killed) {
         count--

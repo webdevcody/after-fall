@@ -29,6 +29,7 @@ const inertia = ['x', 'y', 'z', 'roll', 'low', 'alert', 'activity']
 const infected = ['id', 'x', 'y', 'z', 'vx', 'vz', 'yaw', 'hp', 'phase', 'scale', 'speed',
   'impact', 'actionAt', 'attackAt', 'until', 'severed', 'severedAt', 'severedPart', 'crawlAt',
   'targetId', 'hitX', 'hitY', 'hitZ', 'hitPart', 'hitCount', 'hitBy', 'hitAt', 'deathAt', 'generation']
+const lastLimb = infected.indexOf('severedPart')
 export const seatStride = 72
 export const enemyStride = 36
 
@@ -149,6 +150,15 @@ export function readSeat(data, seat, s) {
 export function writeEnemy(data, index, e) {
   let i = index * enemyStride
   for (const name of infected) data[i++] = e[name] ?? (name.endsWith('At') ? -100 : 0)
+  // This channel's low nibble is the original last-limb value. The upper
+  // bits never affect simulation. 20 bits are exact on the f32 transport.
+  if (e.hitWeapon) {
+    const side = e.hitSide < 0 ? 1 : e.hitSide > 0 ? 2 : 0
+    const turn = Math.round((e.hitTurn || 0) * (128 / Math.PI)) & 255
+    data[index * enemyStride + lastLimb] = (e.severedPart & 15) |
+      ((items.indexOf(e.hitWeapon) + 1) << 4) | (e.hitZone === 'waist' ? 256 : 0) |
+      (side << 9) | (turn << 11) | (e.hitZone === 'chest' ? 1 << 19 : 0)
+  }
   data[i++] = e.mutant ? 1 : 0
   data[i++] = e.crawling ? 1 : 0
   data[i++] = e.variant ? 1 : 0
@@ -162,6 +172,13 @@ export function readEnemy(data, index) {
   const e = {}
   let i = index * enemyStride
   for (const name of infected) e[name] = data[i++]
+  const stamp = e.severedPart
+  e.severedPart = stamp & 15
+  e.hitWeapon = items[((stamp >>> 4) & 15) - 1]
+  e.hitZone = stamp & 256 ? 'waist' : stamp & (1 << 19) ? 'chest' :
+    e.hitPart < 0 ? 'head' : e.hitPart ? 'limb' : 'chest'
+  e.hitSide = stamp & 512 ? -1 : stamp & 1024 ? 1 : 0
+  if (e.hitWeapon) e.hitTurn = ((stamp >>> 11) & 255) * (Math.PI / 128)
   e.mutant = !!data[i++]
   e.kind = e.mutant ? 'mutant' : 'zombie'
   e.crawling = !!data[i++]

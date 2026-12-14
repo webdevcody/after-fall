@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { inflateSync } from 'node:zlib'
+import { panel, size } from './weathering.mjs'
 import { AnimationMixer, LoopOnce, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { modelHeight } from '../native/injury.js'
@@ -11,6 +13,45 @@ function glb(path) {
   const length = bytes.readUInt32LE(12)
   return { bytes, doc: JSON.parse(bytes.subarray(20, 20 + length)), bin: bytes.subarray(28 + length) }
 }
+
+test('nearest level-zero samples on both skins follow bind-space patches without mirrored shoulders', () => {
+  const png = readFileSync(new URL('weathering.png', import.meta.url))
+  assert.equal(png.readUInt32BE(16), size)
+  assert.equal(png.readUInt32BE(20), size*2)
+  assert.ok(png.length < 80000)
+  // Our encoder writes a single IDAT, RGB8 and unfiltered scan lines.
+  const data = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))
+  assert.equal(data.length, (size*3 + 1) * size * 2)
+  for (const [row, file] of ['walker.glb','mutant.glb'].entries()) {
+    const {doc,bin} = glb(file)
+    const part = doc.meshes[0].primitives[0]
+    function read(index, Type, components) {
+      const a = doc.accessors[index], v = doc.bufferViews[a.bufferView]
+      return new Type(bin.buffer,bin.byteOffset+v.byteOffset+(a.byteOffset||0),a.count*components)
+    }
+    const positions = read(part.attributes.POSITION,Float32Array,3)
+    const uv = read(part.attributes.TEXCOORD_0,Float32Array,2)
+    const indices = read(part.indices,Uint16Array,1)
+    const counts = new Uint32Array(7)
+    let disagreement = 0
+    for(let i=0;i<indices.length;i+=3) {
+      const a = indices[i], b = indices[i+1], c = indices[i+2]
+      const mean = (p,dim,k) => (p[a*dim+k]+p[b*dim+k]+p[c*dim+k])/3
+      const x = mean(positions,3,0), y = mean(positions,3,1), z = mean(positions,3,2)
+      const pixel = k => Math.min(size-1, Math.floor(mean(uv,2,k)*size))
+      const p = 1+3*pixel(0)+(row*size+pixel(1))*(3*size+1)
+      const id = Number(data[p]>127) | (Number(data[p+1]>127)<<1) | (Number(data[p+2]>127)<<2)
+      counts[id]++
+      if (panel(x,y,z) !== id) disagreement++
+      if (id === 3 || id === 5) assert.ok(x > -.015, 'mirrored left')
+      if (id === 4 || id === 6) assert.ok(x < .015, 'mirrored right')
+      if (id === 1) assert.ok(y > 1.39, 'stray head pixels')
+      if (y > 1.58) assert.equal(id,1,'orphaned head pixels')
+    }
+    assert.ok(counts.every(n => n > 200))
+    assert.ok(disagreement/(indices.length/3)<.008)
+  }
+})
 
 test('leaper rooftop motions preserve continuous bends, ledge contacts and the crouched struggle',async()=>{
   const {bytes}=glb('walker.glb')
@@ -159,6 +200,19 @@ for (const name of ['walker', 'mutant']) {
         assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[WEIGHTS_0].count)
         assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[JOINTS_0].count)
         assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[TEXCOORD_0].count)
+        // No triangle may straddle the headwear/body atlas boundary.
+        const tex = native.doc.accessors[TEXCOORD_0], faces = native.doc.accessors[outfit.indices]
+        const first = native.doc.bufferViews[faces.bufferView].byteOffset
+        const base = native.doc.bufferViews[tex.bufferView].byteOffset
+        const headwear = i => native.bin.readFloatLE(base+8*native.bin.readUInt16LE(first+2*i)) >= .5
+        let hats = 0
+        for (let i=0; i<faces.count; i+=3) {
+          const hat = headwear(i)
+          assert.equal(hat,headwear(i+1))
+          assert.equal(hat,headwear(i+2))
+          if (hat) hats++
+        }
+        assert.ok(hats > 0 && hats < faces.count/3)
         const panel = native.doc.materials[outfit.material]
         styles.add(panel.name)
         // Spawn's painted(c) ignores COLOR_0 on stored models. Keep the

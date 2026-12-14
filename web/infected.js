@@ -329,6 +329,7 @@ export function infectedBody(actor, model, grain, height, wardrobe, lightActor) 
   }
   return {
     pose,hurt,bones,
+    shedOutfit(){if(outfit)outfit.visible=false},
     reset() {
       dress()
       flash=slot=0
