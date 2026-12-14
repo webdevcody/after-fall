@@ -162,20 +162,3 @@ export function sculpt(part,detail,finish,paint,packed){
   geometry.setIndex(triangles)
   skin(part,detail,finish,paint,geometry)
 }
-
-// The close camera sees a curved return flowing into the fitted glove.
-// Build that transition as a closed surface. The extended shapes on the
-// supply cases belong to the separate world models.
-export function palmEdge(part,profile,tone,rim){
-  surface(part,true,'frame',tone,profile,[
-    [4.28,6.08,2.08,2.19],[4.79,6.03,2.22,2.36],
-    [5.16,5.97,2.26,2.43],[5.385,5.94,2.23,2.36],
-    [5.525,6.03,2.15,2.12],[5.69,6.23,1.99,1.71],
-    [5.812,6.46,1.86,1.35],[5.911,6.71,1.71,.97],
-    [5.981,6.79,1.55,.71],[6.019,6.83,1.31,.47]])
-  // A shallow contrasting band follows the top bevel into the palm.
-  surface(part,true,'steel',rim,'fold',[
-    [5.121,7.87,1.26,.435],[5.256,7.877,1.512,.552],
-    [5.489,7.797,1.469,.461],[5.654,7.662,1.284,.373],
-    [5.774,7.534,1.147,.298],[5.839,7.451,1.062,.223]])
-}

@@ -75,12 +75,10 @@ for(const id of ['ak','carbine','scatter'])test('baked '+id+' stays vertical at 
   const base=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))[id]
   const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
   const undo=new Quaternion(...base.orientation).invert()
-  const sections=[.0479,.0516,.05385,.05525,.0569,.05812,.05911,.06019].map(z=>({z,points:[]}))
+  const contour=id==='carbine'?[.1283,.1597,.1819]:[.1242,.1449,.1829]
+  const sections=[...contour,.2126,.2256,.2443,.2672].map(z=>({z,points:[]}))
   for(const point of verticesOf(id)){
     const local=point.clone().add(origin).applyQuaternion(undo)
-    // The attached glove reaches a little farther back than the metal.
-    assert.ok(local.z<.101,'extended case silhouette in camera model')
-    if(local.y>-.016)assert.ok(local.z<.061)
     for(const section of sections)if(Math.abs(section.z-local.z)<1e-6)section.points.push(point)
   }
   state.weapon=id
@@ -107,20 +105,20 @@ test('baked long silhouettes stay off the jacket and clear the near plane during
   const {actors,state,eye,step,clear}=await fixture()
   const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))
   const sleeve=verticesOf('right')
-  const v=new Vector3()
+  const normal=new Vector3(1,-1.2,-.89).normalize(),v=new Vector3()
   for(const id of ['ak','carbine','scatter']){
     state.weapon=id
     const base=poses[id]
     const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
     const undo=new Quaternion(...base.orientation).invert()
     const local=p=>p.add(origin).applyQuaternion(undo)
-    // Match the height test in the Three.js camera, relative to the pivot.
-    // Baked geometry includes the fitted hand, so isolate the upper curve.
-    let limit=Infinity
+    // Match the diagonal separating plane in the Three.js camera test.
+    // Baked geometry includes the fitted hand, so use only the rear contour.
+    let limit=-Infinity
     const rear=verticesOf(id).filter(point=>{
       local(v.copy(point))
-      if(v.z<.0479||v.y<-.016)return false
-      limit=Math.min(limit,v.y)
+      if(v.z<.1)return false
+      limit=Math.max(limit,v.dot(normal))
       return true
     })
     assert.ok(rear.length>0)
@@ -145,7 +143,7 @@ test('baked long silhouettes stay off the jacket and clear the near plane during
         const relative=matrix.invert().multiply(modelMatrix(arm))
         for(const point of sleeve){
           local(v.copy(point).applyMatrix4(relative))
-          clearance=Math.min(clearance,limit-v.y)
+          clearance=Math.min(clearance,normal.dot(v)-limit)
         }
       }
     }
@@ -206,7 +204,7 @@ test('a corner, post or moving actor lowers the pose smoothly, then clears after
   Object.assign(camera.position,{x:20.2985-diagonal,z:-9.48+diagonal})
   camera.rotation.y=-Math.PI/4
   travel(24)
-  assert.ok(item.size[2]<.2)
+  assert.ok(Math.abs(item.size[2]-.22)<1e-5)
   camera.rotation.y+=Math.PI
   travel(60)
   assert.equal(item.size[2],scale)
@@ -214,19 +212,19 @@ test('a corner, post or moving actor lowers the pose smoothly, then clears after
   Object.assign(camera.position,{x:-4.9,z:16.08+.47+.22})
   camera.rotation.y=0
   travel(28)
-  assert.ok(item.size[2]<.2)
+  assert.ok(Math.abs(item.size[2]-.22)<1e-5)
   Object.assign(camera.position,{x:1.15,z:22.82})
   travel(60)
   assert.equal(item.size[2],scale)
-  const enemy={x:1.15,y:0,z:21.67,scale:1,hp:1}
+  const enemy={x:1.15,y:0,z:20.72,scale:1,hp:1}
   enemies.push(enemy)
-  for(let i=0;i<40;i++){
+  for(let i=0;i<102;i++){
     const before=item.size[2]
     enemy.z+=.016
     step()
     assert.ok(item.size[2]<=before&&before-item.size[2]<.035)
   }
-  assert.ok(item.size[2]<.2)
+  assert.ok(Math.abs(item.size[2]-.22)<1e-5)
   state.pinned=state.grabbed=true
   travel(15)
   assert.ok(item.handpush&&!item.handak)

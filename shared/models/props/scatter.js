@@ -1,5 +1,6 @@
 import {DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping} from 'three'
-import {surface, palmEdge} from './art.js'
+import {surface, sculpt} from './art.js'
+import {mesh} from './scatter.mesh.js'
 
 const {abs,cos,floor,PI,sin}=Math
 const charcoal=0x272b2b, soot=0x191c1d, ocean=0x536269, nickel=0x97a19d
@@ -108,27 +109,35 @@ function weather(part){
   }
 }
 
+function leather(part){
+  sculpt(part,true,'rubber',0x332f2b,mesh.leather)
+  sculpt(part,true,'fabric',0x594d38,mesh.edge)
+  sculpt(part,true,'rubber',0x906241,mesh.welt)
+  sculpt(part,true,'rubber',0x514239,mesh.patch)
+  sculpt(part,true,'fabric',0xb29366,mesh.thread)
+}
+
+// One solid painted silhouette, with the camera's extended leatherwork
+// replaced by a rolled lip on the small version resting on a supply case.
 export function draw(p,detail){
   if(detail)varnish(p)
   const form=(m,color,profile,rows,keep,rot)=>surface(p,detail,m,color,profile,
     detail?rows:keep.map(j=>rows[j]),rot)
-  if(detail)palmEdge(p,'casting',ocean,0x826445)
-  else{
-    form('timber',walnut,'hardwood',[
-      [4.42,6.32,1.945,2.176],[4.83,6.371,2.247,2.413],
-      [5.16,6.392,2.394,2.474],[5.84,6.358,2.293,2.381],
-      [6.43,6.19,2.108,2.23],[7.31,6.04,1.878,2.18],
-      [8.08,5.938,1.73,2.061],[8.76,5.845,1.719,1.993],
-      [9.67,5.708,1.863,2.021],[10.638,5.506,2.079,2.174],
-      [11.59,5.27,2.254,2.59],[12.42,5.08,2.347,2.887],
-      [13.364,4.882,2.384,3.362],[14.49,4.478,2.432,3.826],
-      [15.467,4.064,2.482,4.179],[16.552,3.622,2.507,4.412],
-      [18.29,2.91,2.56,4.793],[19.47,2.546,2.602,4.891],
-      [20.28,2.327,2.603,4.969],[20.67,2.241,2.503,4.916]
-    ],[0,2,7,11,13,19])
-    form('trim',0x3d352e,'fold',[[20.21,2.36,2.64,5.14],
-      [21.58,2.09,2.734,5.222],[23.9,.16,2.394,4.925]],[0,1,2])
-  }
+  form('timber',walnut,'hardwood',[
+    [4.42,6.32,1.945,2.176],[4.83,6.371,2.247,2.413],
+    [5.16,6.392,2.394,2.474],[5.84,6.358,2.293,2.381],
+    [6.43,6.19,2.108,2.23],[7.31,6.04,1.878,2.18],
+    [8.08,5.938,1.73,2.061],[8.76,5.845,1.719,1.993],
+    [9.67,5.708,1.863,2.021],[10.638,5.506,2.079,2.174],
+    [11.59,5.27,2.254,2.59],[12.42,5.08,2.347,2.887],
+    [13.364,4.882,2.384,3.362],[14.49,4.478,2.432,3.826],
+    [15.467,4.064,2.482,4.179],[16.552,3.622,2.507,4.412],
+    [18.29,2.91,2.56,4.793],[19.47,2.546,2.602,4.891],
+    [20.28,2.327,2.603,4.969],[20.67,2.241,2.503,4.916]
+  ],[0,2,7,11,13,19])
+  if(detail)leather(p)
+  else form('trim',0x3d352e,'fold',[[20.21,2.36,2.64,5.14],
+    [21.58,2.09,2.734,5.222],[23.9,.16,2.394,4.925]],[0,1,2])
   form('frame',ocean,casting,[
     [-20.97,6.89,1.584,1.566],[-20.64,6.89,1.812,1.904],
     [-20.04,6.89,2.186,2.233],[-19.38,6.89,2.445,2.433],

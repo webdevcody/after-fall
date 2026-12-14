@@ -232,7 +232,7 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   // Keep the compact model's support sleeve inside the native camera
   // frustum as it crosses the lower left edge during an exchange.
   if(short)result.compactDepth=.53+.20*(ease(u,.04,.16)-ease(u,.87,.97))
-  result.tuckDepth=short?.22:wide?.22-.012*(ease(u,.19,.38)-ease(u,.48,.65)):.237
+  result.tuckDepth=short?.22:.32
   supportHand(result,poses,target,rotation,id,swapPose.hand)
   insert(result,poses,target,rotation,id,swapPose.old,alternate)
   insert(result,poses,target,rotation,id,swapPose.fresh,!alternate)

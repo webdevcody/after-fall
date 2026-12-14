@@ -44,9 +44,10 @@ export function bracePose(age,push,reduced){
 export function cameraHold(id,aim,low,run,alert,raise,out={}){
   const long=cupped(id),sway=1-aim
   const space=ease(raise,0,9)
-  out.x=((long?10.95:8.17)-2.28*alert+8.63*low+1.62*run+(long?2.35:.87)*space)*sway
-  out.y=((long?-8.52:-8.16)-(long?2.63:1.18)*space-4.27*run)*sway-low*(long?30.4:29.18)
-  out.z=blend(long?-39.58:-44.7,long?-37.91:-39.42,aim)+2.8*run*sway+2.66*low-(long?6.94:4.88)*space
+  out.x=((long?9.1:8.17)-2.28*alert+8.63*low+1.62*run+(long?2.35:.87)*space)*sway
+  if(long)out.x*=sway
+  out.y=((long?-4.55:-8.16)-(long?2.63:1.18)*space-4.27*run)*sway-low*(long?30.4:29.18)
+  out.z=blend(long?-24.5:-44.7,long?-31.6:-39.42,aim)+2.8*run*sway+2.66*low-(long?1.4:4.88)*space
   return out
 }
 
