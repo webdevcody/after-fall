@@ -49,12 +49,13 @@ function legChain(bones,side) {
 export function grounding(actor,bones,height) {
   const legs=[legChain(bones,'L'),legChain(bones,'R')]
   const root=actor.root
-  let drop=0,generation
+  const hipRotation=new Q(),extension=new V()
+  let drop=0,previousBrace=0,generation
   return (dt,fade)=>{
     if(fade<=0) return
     if(generation!==actor.generation) {
       generation=actor.generation
-      drop=0
+      drop=previousBrace=0
       for(const leg of legs) {
         leg.anchored=false
         leg.step=leg.pitch=leg.roll=0
@@ -62,6 +63,11 @@ export function grounding(actor,bones,height) {
     }
     const {x,y,z}=root.position,scale=root.scale
     const sn=sin(root.rotation.y),cs=cos(root.rotation.y)
+    // The grip changes pelvis height and tilt over an idle clip. Blend
+    // back to the rig's sole height while the attacker braces on both feet.
+    const brace=actor.action==='grab' ? smoothstep(actor.elapsed,0,.19) : 0
+    if(!brace && previousBrace)drop*=1-previousBrace
+    previousBrace=brace
     let lower=0
     for(const leg of legs) {
       leg.read()
@@ -75,6 +81,7 @@ export function grounding(actor,bones,height) {
       const liftoff=actor.mutant ? .54 : .58
       let weight=walking ? 1-smoothstep(phase,.425,liftoff) : 1-smoothstep(ankle.y,.119,.157)
       if(reverse) weight*=smoothstep(phase,0,.079)
+      if(brace)weight=max(weight,brace)
       let lift=0
       if(weight===0) leg.anchored=false
       else if(!leg.anchored) {
@@ -87,7 +94,7 @@ export function grounding(actor,bones,height) {
         const offset=hypot(dx,dz)
         // A pivot or recovery can put a planted boot beyond the next stance.
         // Lift it, then replant it. Never drag both feet at the same time.
-        if(!walking && fade===1 && !leg.step && offset>.099 && legs.every(l=>!l.step)) leg.step=.001
+        if(!walking && !brace && fade===1 && !leg.step && offset>.099 && legs.every(l=>!l.step)) leg.step=.001
         if(leg.step) {
           leg.step+=dt/.21
           weight*=1-smoothstep(leg.step,0,1)
@@ -101,6 +108,13 @@ export function grounding(actor,bones,height) {
       const terrain=clamp((height(px,pz)-y)/scale.y,-.22,.22)
       target.set((cs*(px-x)-sn*(pz-z))/scale.x,ankle.y+terrain+lift,
         (sn*(px-x)+cs*(pz-z))/scale.z)
+      if(walking && !reverse && actor.limp && ((leg.side==='L')===(actor.lead>0))) {
+        // Let the weak foot skim the surface on its forward swing. Both
+        // contact intervals stay locked to the authored heel strikes.
+        const swing=smoothstep(phase,liftoff,.72)*(1-smoothstep(phase,.86,1))
+        target.y-=swing*actor.limp*.58*clamp(ankle.y-.115,0,.13)
+      }
+      target.y+=(.103-ankle.y)*brace
       target.lerp(ankle,1-fade)
       const slope=height(px+.11*sn,pz+.11*cs)-height(px-.11*sn,pz-.11*cs)
       const cross=height(px+.08*cs,pz-.08*sn)-height(px-.08*cs,pz+.08*sn)
@@ -111,6 +125,12 @@ export function grounding(actor,bones,height) {
     drop=damp(drop,max(-.137,lower),lower<drop ? 31 : 12,dt)
     const sink=drop*fade
     bones.Pelvis.position.y+=sink
+    // Straighten through the waist to keep the grip and head at their
+    // original heights when the hips have to lower to reach the ground.
+    if(brace && sink) {
+      hipRotation.copy(bones.Pelvis.quaternion).invert()
+      bones.Spine.position.add(extension.set(0,-sink*brace,0).applyQuaternion(hipRotation))
+    }
     for(const leg of legs) leg.solve(sink,leg.pitch*fade,leg.roll*fade)
   }
 }

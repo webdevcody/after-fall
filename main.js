@@ -15,7 +15,10 @@ const renderer=new T.WebGLRenderer({powerPreference:'high-performance',antialias
 const camera=new T.PerspectiveCamera(68,1,.045,110)
 document.body.prepend(renderer.domElement)
 const loading=document.getElementById('loading')
-const state={...playerState(),...records(),mode:'loading',muted:false,sensitivity:1}
+const preference='afterfall.reducedMotion.v1'
+let reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
+try{reducedMotion=JSON.parse(localStorage.getItem(preference))??reducedMotion}catch{}
+const state={reducedMotion,deathElapsed:0,...playerState(),...records(),mode:'loading',muted:false,sensitivity:1}
 const input={keys:new Set(),pressed:new Set(),fire:false,aim:false,dx:0,dy:0}
 const ctx={camera,renderer,state,input,scene:null,level:null,zone:1,emit,action,damage,
   move:(...args)=>move(ctx.level,...args),visible:(...args)=>visible(ctx.level,...args)}
@@ -29,6 +32,7 @@ function award(amount){
   emit('score',{amount,score:state.score})
 }
 function emit(name,data={}){
+  control.event(name)
   if(name==='kill'){
     state.kills++
     award(pointsForKill(data,data.weapon??state.weapon))
@@ -66,6 +70,9 @@ function action(name,value){
   if(name==='mute'){
     state.muted=typeof value==='boolean'?value:!state.muted
     emit('mute',{muted:state.muted})
+  }else if(name==='reducedMotion'){
+    state.reducedMotion=!!value
+    try{localStorage.setItem(preference,JSON.stringify(!!value))}catch{}
   }else if(name==='sensitivity')state.sensitivity=T.MathUtils.clamp(value,.2,2.5)
   else if(state.mode==='loading')return
   else if(name==='pause'&&state.mode==='playing'){
@@ -118,7 +125,9 @@ async function load(menu){
       p.mesh.visible=!menu
       p.readyAt=0
     }
-    worldTime=messageTime=0
+    worldTime=messageTime=state.skyFlash=0
+    nextFlash=22
+    flashTime=-10
     invulnerable=1.5
     emit('zone',{zone:1})
     if(menu){
@@ -127,7 +136,8 @@ async function load(menu){
       mode('menu')
       return
     }
-    control.spawn(ctx.level.spawn,.015)
+    state.flashlight=true
+    control.spawn(ctx.level.spawn,-.04)
     actions=playerActions(ctx)
     ctx.survivors=createSurvivors(ctx)
     ctx.viewmodel=createViewmodel(ctx)
@@ -150,11 +160,38 @@ async function load(menu){
   }
 }
 
+let nextFlash=22,flashTime=-10
+function storm(){
+  if(!state.reducedMotion&&state.time>=nextFlash){
+    flashTime=state.time
+    nextFlash=flashTime+34+Math.random()*29
+    emit('lightning',{position:new T.Vector3(26,32,-49)})
+  }
+  const t=state.time-flashTime
+  state.skyFlash=state.reducedMotion?0:Math.exp(-((t-.19)**2)/.022)+.45*Math.exp(-((t-.78)**2)/.017)
+}
+
 const clock=new T.Clock()
-function frame(){
+let lastRender=-Infinity
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&state.mode==='playing')action('pause')
+  clock.getDelta()
+  lastRender=-Infinity
+})
+function frame(now=0){
+  // Continue polling inputs at native refresh. Avoid full-scene GPU work while
+  // navigating the menu, after the fall, or when a tab loses visibility.
+  const idle=state.mode==='paused'||(state.mode==='dead'&&state.deathElapsed>1.65)
+  const interval=idle?250:state.mode==='menu'?50:0
+  if(document.hidden||now-lastRender<interval){
+    requestAnimationFrame(frame)
+    return
+  }
+  lastRender=now
   const dt=Math.min(.065,clock.getDelta())
   if(state.mode==='playing'){
     state.time+=dt
+    storm()
     invulnerable-=dt
     if((messageTime-=dt)<=0)state.message=''
     control.update(dt)
@@ -173,8 +210,10 @@ function frame(){
       worldTime+=dt
       ctx.level.update?.(dt,worldTime)
     }
-    render(state)
+    if(state.mode==='dead')control.death(dt)
+    render(state,dt)
     if(state.mode==='playing')ctx.viewmodel.render()
+    render.finish?.(state,dt)
   }
   ui.update(dt,state.time)
   audio.update(dt,state.time)

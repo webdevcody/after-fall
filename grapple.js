@@ -15,12 +15,15 @@ function reachArm(bones,side) {
   const palmAxis=digits.position.clone().normalize()
   const from=new Vector3(),aim=new Vector3(),pole=new Vector3(),joint=new Vector3()
   const q=new Quaternion(),u=new Quaternion(),l=new Quaternion(),hand=new Quaternion()
-  return (chest,rotation,height,distance,grip,swivel,bite)=>{
+  return (chest,rotation,height,distance,grip,swivel,bite,lead)=>{
     shoulder.position.z+=(.033-shoulder.position.z)*grip
     shoulder.position.y+=(.144-shoulder.position.y)*grip
     from.copy(shoulder.position).applyQuaternion(rotation).add(chest)
-    aim.set(side*(.207+.012*swivel),height-.18+side*.026+.012*swivel-.041*bite,
-      clamp(distance-.318,.53,.79)+.015*swivel).sub(from)
+    // Keep one hand high beside the lens, the other lower on the vest.
+    // Let fingers tighten separately as each shoulder takes the weight.
+    const active=side*lead
+    aim.set(side*(.263+.013*swivel-.02*bite),height-.155+active*.064+.013*swivel-.04*bite,
+      clamp(distance-.324+active*.022,.493,.79)+.012*swivel).sub(from)
     const d=clamp(aim.length(),.205,upper+lower-.007)
     aim.normalize()
     pole.set(side*.89,-.74,-.17)
@@ -33,52 +36,70 @@ function reachArm(bones,side) {
     shoulder.quaternion.slerp(q.copy(rotation).invert().multiply(u),grip)
     elbow.quaternion.slerp(q.copy(u).invert().multiply(l),grip)
     wrist.quaternion.slerp(q.copy(l).invert().multiply(hand),grip)
-    digits.rotation.x+=grip*(.32+.23*bite)
+    digits.rotation.x+=grip*(.33+.26*bite+.058*swivel)
   }
 }
 
 export function grapplePose(actor,bones) {
   const arms=[reachArm(bones,1),reachArm(bones,-1)]
   const {Pelvis,Spine,Chest,Head,Neck,Jaw}=bones
-  const chest=new Vector3(),scratch=new Vector3()
+  const chest=new Vector3(),scratch=new Vector3(),waist=Spine.position.clone()
   const rotation=new Quaternion(),q=new Quaternion(),e=new Euler()
-  let grip=0,generation
+  let grip=0,first=0,second=0,time=0,generation
   function turn(bone,x,y,z) {
     bone.quaternion.slerp(q.setFromEuler(e.set(x,y,z)),grip)
   }
   return (dt,phase)=>{
+    Spine.position.copy(waist) // Clear the previous frame’s terrain compensation.
     if(actor.eyeHeight===undefined) return
-    if(generation!==actor.generation) {grip=0;generation=actor.generation}
+    if(generation!==actor.generation) {grip=first=second=time=0;generation=actor.generation}
     const {action,elapsed}=actor
-    if(action==='grab') grip=1
-    else if(action==='lunge' && !actor.swipe) grip=smoothstep(phase,.155,.445)*(1-smoothstep(phase,.465,.73))
-    else if(action==='shove') grip=1-smoothstep(elapsed,0,.187)
-    else grip=max(0,grip-dt*6.7)
+    const lead=actor.strikeSide??1
+    if(action==='grab') {
+      time=elapsed
+      grip=first=second=1
+    } else if(action==='lunge' && !actor.swipe) {
+      time=0
+      const missed=1-smoothstep(phase,.465,.73)
+      grip=smoothstep(phase,.13,.444)*missed
+      first=smoothstep(phase,.079,.355)*missed
+      second=smoothstep(phase,.198,.451)*missed
+    } else if(action==='shove') {
+      time+=dt
+      grip=1-smoothstep(elapsed,0,.19)
+      first=1-smoothstep(elapsed,.046,.248)
+      second=1-smoothstep(elapsed,0,.162)
+    } else {
+      grip=max(0,grip-dt*6.7)
+      first=max(0,first-dt*6.1)
+      second=max(0,second-dt*7.4)
+    }
     if(action==='shove') {
       const shock=sin(Math.PI*clamp(elapsed/.53,0,1))
       Spine.rotation.x-=.27*shock
       Chest.rotation.z+=.116*shock
       Head.rotation.x-=.24*shock
     }
-    if(!grip)return
-    const time=action==='grab' ? elapsed : 0
-    const breath=sin(time*5.37),sway=sin(time*3.74+actor.id)
+    if(!grip && !first && !second)return
+    const breath=sin(time*5.37+actor.id),sway=sin(time*3.74+actor.id)
+    const pull=sin((time-.325)*Math.PI/1.15)*lead
     // The face drives forward on the same beat as the recurring struggle.
     const bite=exp(-11*(1-cos((time-.9)*Math.PI*2/1.15)))
     const h=clamp(actor.eyeHeight,1.16,1.61)
     const sink=clamp(1.52-h,-.038,.26)
-    Pelvis.position.lerp(scratch.set(.017*sway,.88-sink+.008*breath,.076+.03*bite),grip)
+    Pelvis.position.lerp(scratch.set(.022*pull,.892-sink+.008*breath,.099+.044*bite),grip)
     turn(Pelvis,.02,0,.015*sway)
-    turn(Spine,.395+.061*bite,.036*sway,.014*breath)
-    turn(Chest,.199+.054*bite,.026*breath,0)
-    turn(Neck,-.37+.09*bite,-.042*sway,-.064*sway)
-    turn(Head,-.304+.034*breath+.26*bite,.052*breath,-.081*sway)
-    turn(Jaw,.215+.105*breath-.14*bite,0,0)
+    turn(Spine,.427+.061*bite,.042*sway,.041*pull)
+    turn(Chest,.213+.054*bite,-.113*lead+.033*breath,.039*pull)
+    turn(Neck,-.378+.09*bite,.07*lead-.042*sway,-.074*sway)
+    turn(Head,-.335+.034*breath+.206*bite,.063*breath+.046*lead,-.089*sway-.101*pull)
+    turn(Jaw,.227+.096*breath-.14*bite,.025*pull,0)
     rotation.copy(Pelvis.quaternion)
     chest.copy(Spine.position).applyQuaternion(rotation).add(Pelvis.position)
     rotation.multiply(Spine.quaternion)
     chest.add(scratch.copy(Chest.position).applyQuaternion(rotation))
     rotation.multiply(Chest.quaternion)
-    for(const reach of arms) reach(chest,rotation,h,actor.distance,grip,breath,bite)
+    arms[0](chest,rotation,h,actor.distance,lead>0 ? first : second,breath,bite,lead)
+    arms[1](chest,rotation,h,actor.distance,lead>0 ? second : first,-breath,bite,lead)
   }
 }

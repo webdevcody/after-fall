@@ -4,10 +4,11 @@ import * as T from 'three'
 import {createViewmodel} from './viewmodel.js'
 import {playerState,equipment} from './campaign.js'
 import {createPickupModel} from './arena-models.js'
+import {handMotion} from './hand-motion.js'
 
 // Exercise the actual model and camera in Node. Only painting texture pixels
 // and submitting GL calls are skipped.
-function fixture(t,weapon='pistol') {
+function fixture(t,weapon='pistol',survivors) {
   const noop=()=>{}
   const gradient=()=>({addColorStop:noop})
   const paint={createLinearGradient:gradient,createRadialGradient:gradient,
@@ -32,7 +33,7 @@ function fixture(t,weapon='pistol') {
     eye=cam
     scene.updateMatrixWorld()
   }}
-  const vm=createViewmodel({renderer,camera,state,zone:1,scene:new T.Scene()})
+  const vm=createViewmodel({renderer,camera,state,survivors,zone:1,scene:new T.Scene()})
   t.after(()=>vm.dispose())
   vm.update(.016)
   vm.render()
@@ -140,4 +141,49 @@ test('world pickups are centered, small and inexpensive to draw',()=>{
     const triangles=model.children.reduce((n,m)=>n+m.geometry.attributes.position.count/3,0)
     assert.ok(triangles<800)
   }
+})
+
+test('body-mounted hands stay low until a visible threat, input or recent attack',t=>{
+  let threat=null
+  const {camera,vm,state,frame}=fixture(t,'scatter',{visibleThreat:()=>threat})
+  const tick=n=>{for(let i=0;i<n;i++)frame(1920,1080,1/60)}
+  tick(70)
+  assert.ok(state.fpvRaised<.001)
+  threat=new T.Vector3(0,0,-8)
+  tick(19)
+  assert.ok(state.fpvRaised>.98)
+  threat=null
+  tick(33)
+  assert.ok(state.fpvRaised>.98,'brief occlusion preserves the stance')
+  tick(100)
+  assert.ok(state.fpvRaised<.01)
+  vm.event('shot',{weapon:'scatter'})
+  tick(1)
+  assert.equal(state.fpvRaised,1,'first attack is immediate')
+  vm.update(.4)
+  tick(180)
+  state.aiming=true
+  camera.rotation.set(1.2,2.47,.14,'YXZ')
+  tick(64)
+  vm.event('pickup',{type:'ammo'})
+  for(let i=0;i<32;i++)assert.ok(frame(1920,1080,1/60)<.001)
+  const phase=state.breathPhase
+  vm.update(0)
+  assert.equal(state.breathPhase,phase)
+})
+
+test('inertia settles after a turn, tracks shared exertion and honors reduced motion',()=>{
+  const camera=new T.PerspectiveCamera()
+  const state={health:100,moving:true,running:true,grounded:true}
+  const motion=handMotion({state,camera})
+  for(let i=0;i<130;i++)motion.update(1/60)
+  assert.ok(state.exertion>.97&&state.breathPhase>=0&&state.breathPhase<2*Math.PI)
+  camera.rotation.y=1.2
+  const inertia=motion.update(.042)
+  assert.ok(inertia.x>1)
+  state.reducedMotion=true
+  assert.ok(Math.abs(motion.update(.01).x)<1.6)
+  state.moving=state.running=false
+  for(let i=0;i<190;i++)motion.update(1/30)
+  assert.ok(state.exertion<.1&&Math.abs(inertia.x)<.1)
 })

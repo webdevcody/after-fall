@@ -38,7 +38,7 @@ const surface={
       vec2 surface=texture2D(grit,vec2(p.x,-p.y)/2.4).xy-.5;
       float pool=texture2D(noiseField,p*.069).r+.18*surface.y;
       float wet=smoothstep(.46,.59,pool);
-      float film=.08+.32*smoothstep(.25,.58,pool);
+      float film=.048+.27*smoothstep(.25,.58,pool);
       vec2 jitter=surface*mix(.22,.034,wet);
       jitter.y+=.0025*sin(84.*p.y+5.*sin(p.x*8.)+townTime*2.4)*wet;
       vec2 uv=clamp(image.xy/image.w+jitter,vec2(.001),vec2(.999));
@@ -89,13 +89,21 @@ export function wetRoad(kit,time){
   rainclouds(scene,noise,time)
   m.asphalt.onBeforeCompile=s=>{
     s.uniforms.noiseField={value:noise}
-    s.fragmentShader='uniform sampler2D noiseField;\n'+s.fragmentShader
+    s.uniforms.debrisMap={value:m.rubble.map}
+    s.fragmentShader='uniform sampler2D noiseField,debrisMap;\n'+s.fragmentShader
       .replace('#include <map_fragment>',`
         vec2 p=vMapUv*vec2(2.4,-2.4);
         vec3 base=texture2D(map,vMapUv).rgb;
         vec3 macro=texture2D(map,vMapUv.yx*.391).rgb;
         float pool=texture2D(noiseField,p*.069).r;
+        float drift=texture2D(noiseField,p*.121).r;
+        vec3 debris=texture2D(debrisMap,p/2.42).rgb;
+        float fringe=smoothstep(2.62,6.,abs(p.x))+.51*smoothstep(17.,24.,abs(p.y));
+        float ash=smoothstep(.543,.718,drift+.188*fringe+.21*(debris.r-.16));
+        if(p.x< -5.&&p.x> -18.&&abs(p.y-10.)<5.6)ash*=.28;
+        if(p.x>15.83&&p.x<20.68&&abs(p.y+13.34)<3.9)ash*=.38;
         vec3 tar=mix(base,vec3(dot(base,vec3(.31,.58,.11))),.77)*(.73+macro*3.);
+        tar=mix(tar,debris*vec3(.476,.51,.531),ash*.92);
         float edges=min(abs(abs(p.x)-.111),abs(abs(p.x)-3.49));
         float junction=abs(p.y+4.665);
         float line=(1.-smoothstep(.045,.067,edges))*(1.-smoothstep(17.,23.,-p.y))*smoothstep(2.1,2.16,junction);
@@ -103,9 +111,9 @@ export function wetRoad(kit,time){
         line+=zebra*smoothstep(.28,.35,abs(fract(p.x*1.48)-.5));
         float wear=texture2D(noiseField,p*.213).r+base.r*.68;
         vec3 paint=abs(p.x)<1.&&zebra<.1?vec3(.65,.39,.11):vec3(.66,.61,.5);
-        diffuseColor.rgb*=mix(tar,paint,smoothstep(.37,.67,wear)*line*.72)
+        diffuseColor.rgb*=mix(tar,paint,smoothstep(.37,.67,wear)*line*.585*(1.-ash))
           *(1.-.48*smoothstep(.28,.58,pool));
-      `).replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(.65,.23,smoothstep(.30,.61,pool));')
+      `).replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(mix(.65,.23,smoothstep(.30,.61,pool)),.78,ash);')
   }
   box(m.asphalt,0xdbe3ea,0,-.123,0,65,.246,79)
   for(const [side,start,end] of sidewalks){
@@ -133,6 +141,7 @@ export function wetRoad(kit,time){
   const rain=drizzle(scene,time)
   rain.material.vertexShader=rain.material.vertexShader.replace('gl_Position=',`
     vec3 world=p+cameraPosition;
+    if(world.x>15.83&&world.x<20.68&&abs(world.z+13.34)<3.89&&world.y<3.92)fade=0.;
     if(world.x< -12.37&&world.x> -17.46&&abs(world.z-10.)<5.1&&world.y<3.72)fade=0.;
     if(abs(world.x+8.04)<3.6&&abs(world.z-10.)<5.56&&world.y<4.32)fade=0.;
     if(abs(world.x-16.816)<2.391&&abs(world.z-15.291)<2.636&&world.y<2.891)fade=0.;

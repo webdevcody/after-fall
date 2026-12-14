@@ -27,11 +27,20 @@ export async function loadRecordings(bank, signal) {
 
 export const between = (a, b) => a + Math.random() * (b - a)
 
+// The shop has hard walls on every side. The canopy shelters the forecourt
+// from rain but still leaves the main street and the pumps audible.
+export function shelterAt({x,z}) {
+  if (x > 15.84 && x < 20.68 && z > -17.2 && z < -9.48) return 1
+  if (z < 5 || z > 15) return 0
+  if (x < -12.3 && x > -17.5) return 1
+  return x <= -5.3 && x >= -12.3 ? .4 : 0
+}
+
 // Early street reflections followed by a short decorrelated tail. Keep the
 // direction of the dry sound intelligible when several actors are nearby.
 function impulse(audio) {
   const rate = audio.sampleRate
-  const response = audio.createBuffer(2, Math.round(rate * .94), rate)
+  const response = audio.createBuffer(2, Math.round(rate * 1.14), rate)
   for (let side = 0; side < 2; side++) {
     const data = response.getChannelData(side)
     const first = .032
@@ -60,13 +69,24 @@ export function createMixer(ctx, audio, bank) {
   })
   master.connect(limiter).connect(audio.destination)
   const world = audio.createGain()
+  const background = audio.createGain()
   const effects = audio.createGain()
   const room = audio.createConvolver()
   const wet = audio.createGain()
+  const lowCut = audio.createBiquadFilter()
+  lowCut.type = 'highpass'
+  lowCut.frequency.value = 37
+  lowCut.Q.value = -3
+  const presence = audio.createBiquadFilter()
+  presence.type = 'peaking'
+  presence.frequency.value = 1720
+  presence.Q.value = .75
+  presence.gain.value = 1.25
   room.normalize = false
   room.buffer = impulse(audio)
   wet.gain.value = .26
-  effects.connect(world).connect(master)
+  background.connect(world)
+  effects.connect(world).connect(lowCut).connect(presence).connect(master)
   effects.connect(room).connect(wet).connect(world)
   const noise = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate)
   const data = noise.getChannelData(0)
@@ -93,6 +113,16 @@ export function createMixer(ctx, audio, bank) {
     for (const voice of active) if (voice.group === group) fade(voice)
   }
 
+  // A close transient briefly reduces what the recorder picks up behind
+  // it. Leave every directional threat and the player's controls untouched.
+  function duck(amount) {
+    const gain = background.gain
+    const now = audio.currentTime
+    gain.cancelScheduledValues(now)
+    gain.setTargetAtTime(1-amount, now, .007)
+    gain.setTargetAtTime(1, now+.062, .21)
+  }
+
   function locate(voice, immediate) {
     const {position, range, pan, filter, distance} = voice
     const camera = ctx.camera
@@ -112,10 +142,15 @@ export function createMixer(ctx, audio, bank) {
     target(filter.frequency, Math.min(cutoff, audio.sampleRate * .49))
   }
 
-  let nextTick = 0
+  let nextTick = 0, shelter = 0
   function update() {
     if (audio.currentTime < nextTick) return
     nextTick = audio.currentTime + .033
+    const local = shelterAt(ctx.camera.position)
+    if (local !== shelter) {
+      shelter = local
+      wet.gain.setTargetAtTime(.26+.29*shelter, audio.currentTime, .085)
+    }
     for (const voice of active) if (voice.position) locate(voice, false)
   }
 
@@ -184,7 +219,7 @@ export function createMixer(ctx, audio, bank) {
       node = level.connect(audio.createStereoPanner())
       node.pan.value = options.pan
     }
-    node.connect(ui ? master : bed ? world : effects)
+    node.connect(ui ? master : loop ? background : bed ? world : effects)
     active.add(voice)
     source.onended = () => {
       active.delete(voice)
@@ -207,5 +242,5 @@ export function createMixer(ctx, audio, bank) {
     if (value) for (const voice of active) if (!voice.loop) fade(voice)
     master.gain.setTargetAtTime(value ? 0 : .83, audio.currentTime, .008)
   }
-  return {play, stop, mode, mute, update}
+  return {play, stop, duck, mode, mute, update}
 }

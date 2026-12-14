@@ -24,7 +24,10 @@ export function createSurvivors(ctx) {
   const fx=createImpacts(group,level,player,slotLimit)
   const pool=infectedPool(ctx,group,fx),actors=pool.slots
   const route=pursuit(level)
-  const centre=new T.Vector3(),eye=new T.Vector3()
+  const centre=new T.Vector3(),eye=new T.Vector3(),focus=new T.Vector3(),forward=new T.Vector3()
+  // Only one wind-up can reach the lens, even when several attackers enter
+  // range together. Give a sidestepped attack a short beat to pass.
+  let windup=null,rearm=0,rushDelay=0
   let count=0,disposed=false,holder=null,grace=0,ramp=0
   const releasePoint=new T.Vector3()
   let thrown=null,followUp=false
@@ -46,7 +49,7 @@ export function createSurvivors(ctx) {
   }
   function recycle(x,z,kind) {
     if(disposed || state.mode!=='playing' || holder) return false
-    const forward=camera.getWorldDirection(centre)
+    camera.getWorldDirection(forward)
     let best=null,far=16
     for(const a of actors) {
       if(a.hp!==(a.mutant ? 132 : 64) || a.alive<3 || a.action!=='walk') continue
@@ -147,6 +150,7 @@ export function createSurvivors(ctx) {
     return true
   }
   function cancelGrab() {
+    windup=null
     followUp=false
     thrown=null
     for(const a of actors) if(a.action==='lunge') transition(a,'idle')
@@ -200,13 +204,14 @@ export function createSurvivors(ctx) {
     const dx=dest.x-p.x, dz=dest.z-p.z
     const divisor=hypot(dx,dz)||1
     const fx=dx/divisor, fz=dz/divisor
-    let vx=fx, vz=fz
+    let vx=fx, vz=fz,packed=0
     // Curve around a slower neighbour. Pick a consistent side when one is
     // directly ahead so two queued actors don't keep swapping directions.
     for(const other of actors) {
       if(a===other || other.hp<=0) continue
       const x=p.x-other.position.x, z=p.z-other.position.z
       const distance=hypot(x,z)
+      if(distance<2.3) packed=max(packed,1-smoothstep(distance,.65,2.3))
       const gap=distance-a.radius-other.radius-.08
       if(gap>.53 || !distance) continue
       const nx=x/distance, nz=z/distance
@@ -218,6 +223,14 @@ export function createSurvivors(ctx) {
       vx+=nx*near*(.41+.57*ahead)-fz*pass
       vz+=nz*near*(.41+.57*ahead)+fx*pass
     }
+    // Spread into separate approaches on an open street. A route that
+    // needs a waypoint keeps its original corridor through the obstacles.
+    const clearRun=dest.x===player.x && dest.z===player.z
+    if(clearRun && packed && d>2 && d<8.5) {
+      const arc=a.lead*.41*packed*smoothstep(d,2,3.7)*(1-smoothstep(d,6.2,8.5))
+      vx-=fz*arc
+      vz+=fx*arc
+    }
     const effort=hypot(vx,vz)
     // A packed doorway can push the sum of separation vectors backwards.
     // Wait facing the opening rather than pivoting away from the pursuit.
@@ -227,10 +240,21 @@ export function createSurvivors(ctx) {
     // The planted leg carries the weight through each stride. Brake before
     // sharp turns, then travel with the hips rather than sliding sideways.
     const cycle=a.gait*2*Math.PI
-    const stride=1+.109*cos(cycle*2-.44)+a.asymmetry*sin(cycle)
+    const stride=1+.109*cos(cycle*2-.44)+a.asymmetry*sin(cycle)+.058*sin(a.alive*3.1+a.id)
+    // Telegraph one short, committed rush with a shoulder lift and a
+    // breath. No burst in a packed doorway or on a sharp change of course.
+    if(d>7.6 && a.limp<.7) a.rushReady=true
+    if(a.rushReady && clearRun && d<a.rushAt && d>2.58 && packed<.52 &&
+      !rushDelay && !holder && !grace && !windup && error<.47 && effort>.81) {
+      a.rushReady=false
+      a.rushTime=1.18
+      rushDelay=1.34-ramp*.67
+      cue('growl',a)
+      a.call=4.2
+    }
     const align=1-smoothstep(error,.22,1.24)
     const braking=.67+.33*smoothstep(d,1.11*a.scale,1.9)
-    const pace=a.baseSpeed+ramp*(a.mutant ? .42 : .36)
+    const pace=a.baseSpeed+ramp*(a.mutant ? .42 : .36)+a.rush*(.48+.18*ramp)
     a.strideScale=1+clamp((pace-(a.mutant ? 1.44 : .98))*.24,0,.16)
     const speed=pace*stride*align*braking*clear*min(1,effort)*smoothstep(effort,.061,.15)
     a.velocity=damp(a.velocity,speed,speed<a.velocity ? 14 : 7.2,dt)
@@ -279,7 +303,9 @@ export function createSurvivors(ctx) {
       cue('growl',a)
       a.call=4.3+2.9*Math.random()
     }
-    const reach=1.19*a.scale
+    a.rushTime=max(0,a.rushTime-dt)
+    a.rush=smoothstep(a.rushTime,0,.41)*(1-smoothstep(a.rushTime,.83,1.18))
+    const reach=(1.186+.04*a.hunch)*a.scale
     let moved=false
     eye.copy(p)
     eye.y+=1.27*a.scale
@@ -303,13 +329,15 @@ export function createSurvivors(ctx) {
         turn(a,dx,dz,dt)
         // Shift weight into the player's shoulders, leaving room for the
         // hands and face even when the player rushed into the wind-up.
-        const step=clamp(d-1.03*a.scale,-dt*1.35,dt*.77)
+        const step=clamp(d-(.983+.021*a.hunch)*a.scale,-dt*1.35,dt*.77)
         if(!a.swipe && d>.01 && ctx.visible(eye,player)) {
           ctx.move(p,dx*step/d,dz*step/d,a.radius)
           moved=true
         }
       } else if(!a.struck) {
         a.struck=true
+        windup=null
+        rearm=.135
         const facing=dx*sin(a.root.rotation.y)+dz*cos(a.root.rotation.y)>d*.69
         if(!holder && facing && d<reach+.1 && ctx.visible(eye,player) && player.y-p.y<2.18) {
           if(a.swipe) {
@@ -323,10 +351,13 @@ export function createSurvivors(ctx) {
       // The shove prevents another grab. Staying inside a crowd can still
       // draw one telegraphed swipe from a different attacker. Sidestep it.
       const counter=followUp && grace<.8 && grace>.48 && thrown!==a && count>1
-      if(error<.54 && !holder && (grace<=0 || counter) && a.cooldown<=0) {
+      if(error<.54 && !holder && !windup && !rearm && (grace<=0 || counter) && a.cooldown<=0) {
+        windup=a
         a.swipe=counter
         if(counter)followUp=false
-        transition(a,'lunge',counter ? 1.02 : (a.mutant ? .9 : 1.04)+.063*sin(a.id+a.sequence)-.095*ramp)
+        a.strikeSide=-a.strikeSide
+        const duration=(a.mutant ? .93 : 1.025)+.104*sin(a.id+a.sequence)+a.limp*.089-.092*ramp
+        transition(a,'lunge',counter ? 1.02 : max(.79,duration))
         a.struck=false
         a.cooldown=a.duration+.43
         cue('enemyAttack',a)
@@ -350,6 +381,28 @@ export function createSurvivors(ctx) {
       if(d<stop) ctx.move(pos,d ? dx*(stop/d-1) : stop,d ? dz*(stop/d-1) : 0,radius)
     }
   }
+  function grabFocus() {
+    if(!holder)return null
+    // The root can stay planted while the head strains toward the camera.
+    return holder.body.bones.Head.localToWorld(focus.set(0,.057,.046))
+  }
+  function visibleThreat() {
+    camera.getWorldDirection(forward)
+    let closest=null,range=12
+    for(const a of actors) {
+      if(a.hp<=0)continue
+      const {position:p}=a
+      const dx=p.x-player.x,dy=p.y+1.23*a.scale-player.y,dz=p.z-player.z
+      const d=hypot(dx,dy,dz)
+      if(d>=range || dx*forward.x+dy*forward.y+dz*forward.z<.6*d) continue
+      eye.copy(p)
+      eye.y+=1.23*a.scale
+      if(!ctx.visible(player,eye))continue
+      closest=p
+      range=d
+    }
+    return closest
+  }
   function nearest() {
     let target=null, distance=Infinity
     for(const a of actors) if(a.hp>0) {
@@ -360,7 +413,7 @@ export function createSurvivors(ctx) {
   }
   return {
     ready:pool.ready,spawn,recycle,attack,blockPlayer,nearest,remaining:()=>count,
-    grabber:()=>holder?.position??null,shove,cancelGrab,
+    grabber:()=>holder?.position??null,grabFocus,visibleThreat,shove,cancelGrab,
     event(name) {
       if(name==='pause'||name==='death'||(name==='mode' && state.mode!=='playing')) cancelGrab()
     },
@@ -368,6 +421,9 @@ export function createSurvivors(ctx) {
       if(disposed) return
       if(state.mode!=='playing' || state.health<=0) { cancelGrab();return }
       if(dt<=0) return
+      if(windup && windup.action!=='lunge')windup=null
+      rearm=max(0,rearm-dt)
+      rushDelay=max(0,rushDelay-dt)
       grace=max(0,grace-dt)
       if(!grace || hypot(player.x-releasePoint.x,player.z-releasePoint.z)>=.75)followUp=false
       ramp=clamp(((state.wave??1)-1+(state.waveProgress??0))/8,0,1)

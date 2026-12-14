@@ -139,6 +139,8 @@ for(const kind of ['walker','mutant']) {
       assert.ok(Math.min(l.z,r.z)>.56*scale)
       assert.ok(Math.max(l.z,r.z)<.87*scale,'hands passed through the camera')
       assert.ok(Math.abs(point('Head').y-1.5)<.25)
+      if(actor.elapsed>.48)for(const foot of ['FootL','FootR'])
+        assert.ok(Math.abs(point(foot).y-.103*scale)<.012,'boot not planted in a braced hold')
     }
     action('shove',.97)
     for(let i=1;i<60;i++) {

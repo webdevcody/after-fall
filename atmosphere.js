@@ -1,10 +1,34 @@
+import {optics} from './optics.js'
 import {mistNoise} from './weather.js'
 import * as T from 'three'
 
+// An uneven reflector pattern breaks up the otherwise uniform spotlight.
+// The map projects onto world surfaces and follows their perspective.
+function reflector(){
+  const size=128
+  const data=new Uint8Array(size*size*4)
+  for(let i=0;i<size*size;i++){
+    const x=(i%size+.5)/size*2-1,y=(Math.floor(i/size)+.5)/size*2-1
+    const a=Math.atan2(y,x)
+    const r=Math.hypot(x+.043,y-.027)*(1+.022*Math.cos(6*a)+.012*Math.sin(9*a))
+    const core=Math.exp(-r*r*6)
+    const ring=Math.exp(-((r-.63)**2)*185)
+    const value=255*(.46+.54*core+.16*ring+.029*Math.cos(r*39))
+    data[i*4]=Math.min(255,value*(.93+.07*core))
+    data[i*4+1]=Math.min(255,value)
+    data[i*4+2]=Math.min(255,value*1.02)
+    data[i*4+3]=255
+  }
+  const texture=new T.DataTexture(data,size,size)
+  texture.minFilter=texture.magFilter=T.LinearFilter
+  texture.needsUpdate=true
+  return texture
+}
+
 export function atmosphere(renderer,scene,camera){
   const weather={
-    sky:0x80818e,fog:0x586575,density:.033,upper:0x97afce,ground:0x594957,
-    hemi:1.02,end:.61,sun:0xedb1a0,direct:1.15,dusk:.36,exposure:1.12
+    sky:0x182031,fog:0x141a27,density:.04,upper:0xadc2ee,ground:0x736772,
+    hemi:.2,end:.145,sun:0xd7e4ff,direct:.19,dusk:.122,exposure:1.05
   }
   const sky=new T.Color(weather.sky),fog=new T.Color(weather.fog)
   scene.background=sky.clone()
@@ -21,8 +45,9 @@ export function atmosphere(renderer,scene,camera){
   sun.shadow.needsUpdate=true
 
   // Cache only the sunlight. The camera lamp updates its own depth map.
-  const torch=new T.SpotLight(0xfff2d6,0,23,.37,.56,1.62)
+  const torch=new T.SpotLight(0xedf6ff,0,28,.342,.46,1.57)
   torch.castShadow=true
+  torch.map=reflector()
   torch.shadow.mapSize.set(768,768)
   torch.shadow.camera.near=.09
   torch.shadow.bias=-.00018
@@ -42,12 +67,15 @@ export function atmosphere(renderer,scene,camera){
   const screen=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const uniforms={
     daylight:{value:1},lamp:{value:0},
-    hazeTint:{value:new T.Color(0x545d73)},
+    hazeTint:{value:new T.Color(0x243146)},
     weather:{value:mistNoise()},time:{value:0},
     atmosphereMap:{value:haze.texture},frame:{value:hdr.texture}, depth:{value:hdr.depthTexture}, shadows:{value:null},
     inverseProjection:{value:camera.projectionMatrixInverse}, eye:{value:camera.matrixWorld},
     sunMatrix:{value:sun.shadow.matrix}, sunDir:{value:sun.position.clone().normalize()}
   }
+  const lens=optics(renderer,camera,uniforms.frame,screen)
+  uniforms.gain=lens.gain
+  uniforms.beamDir={value:new T.Vector3()}
   const vertexShader=`varying vec2 st;
       void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`
   // Integrate scattering at half resolution, then weight nearby samples by depth.
@@ -74,7 +102,7 @@ export function atmosphere(renderer,scene,camera){
           float d=unpackRGBAToDepth(texture2D(shadows,q.xy));
           lit+=step(q.z,d);
         }
-        // Integrate pools of mist near the forest floor, including in shade.
+        // Integrate pools of mist near the street, including in shade.
         float fog=0.;
         for(int j=0;j<12;j++){
           float t=extent*(float(j)+jitter)/12.;
@@ -92,7 +120,8 @@ export function atmosphere(renderer,scene,camera){
     uniforms,vertexShader,
     fragmentShader:`
       varying vec2 st;
-      uniform sampler2D frame,depth,atmosphereMap;
+      uniform sampler2D frame,depth,atmosphereMap,gain;
+      uniform vec3 beamDir;
       uniform mat4 inverseProjection,eye;
       uniform vec3 sunDir;
       uniform float daylight,lamp;
@@ -132,13 +161,13 @@ export function atmosphere(renderer,scene,camera){
         col=mix(col,hazeTint*(.52+.48*daylight),1.-exp(-.069*mist/sum));
         col+=vec3(.69,.82,.89)*daylight*(light/sum)*.004*(.3+2.62*pow(mu,6.));
         col+=vec3(.77,.88,.9)*daylight*pow(mu,110.)*.079+vec3(glow);
-        float beam=smoothstep(.922,.999,dot(dir,-eye[2].xyz));
-        col+=lamp*vec3(.023,.021,.017)*beam*(1.-exp(-.14*extent));
+        float beam=smoothstep(.94,.992,dot(dir,beamDir));
+        col+=lamp*vec3(.008,.011,.015)*beam*(1.-exp(-.14*extent));
         float luma=dot(col,vec3(.22,.68,.1));
         col=mix(vec3(luma),col,.68+.26*smoothstep(.06,.36,col.r-col.g));
         col*=vec3(.9,1.02,1.01);
         col+=vec3(.001,.002,.0025);
-        col*=1.-.94*dot(st-.5,st-.5);
+        col*=texture2D(gain,vec2(.5)).x;
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -157,22 +186,34 @@ export function atmosphere(renderer,scene,camera){
   const forward=new T.Vector3()
   const offset=new T.Vector3()
   let lastShadow=-1
-  function render(state={}){
+  const beam=uniforms.beamDir.value
+  function render(state={},dt=.016){
+    const flash=state.skyFlash??0
     const dusk=T.MathUtils.clamp(state.progress??0,0,1)
-    hemisphere.intensity=T.MathUtils.lerp(weather.hemi,weather.end,dusk)
-    sun.intensity=T.MathUtils.lerp(weather.direct,weather.dusk,dusk)
-    const fade=sun.intensity/weather.direct
+    hemisphere.intensity=T.MathUtils.lerp(weather.hemi,weather.end,dusk)+flash*.35
+    sun.intensity=T.MathUtils.lerp(weather.direct,weather.dusk,dusk)+flash*.68
+    const fade=(sun.intensity-.68*flash)/weather.direct
     if(scene.userData.bounceStrength)scene.userData.bounceStrength.value=.45+.55*fade
-    scene.background.copy(sky).multiplyScalar(.4+.6*fade)
-    scene.fog.color.copy(fog).multiplyScalar(.57+.43*fade)
-    uniforms.daylight.value=fade
+    scene.background.copy(sky).multiplyScalar(.4+.6*fade+flash*2.)
+    scene.fog.color.copy(fog).multiplyScalar(.57+.43*fade+flash*6.)
+    uniforms.daylight.value=.105*fade+flash*.42
     uniforms.lamp.value=state.flashlight?1:0
-    torch.intensity=state.flashlight?32:0
+    torch.intensity=state.flashlight?56:0
     if(state.flashlight){
-      camera.getWorldDirection(forward)
+      // A separately damped beam trails the chest during a turn. Clamp the
+      // separation so a rapid reversal cannot extinguish the entire view.
+      const sway=state.reducedMotion?0:Math.sin(state.breathPhase??0)*.016
+      const bias=state.aiming?.22:1
+      forward.set((.046+sway)*bias,(-.059+sway)*bias,-1).normalize().applyQuaternion(camera.quaternion)
+      if(lastShadow<0||state.reducedMotion)beam.copy(forward)
+      else{
+        beam.lerp(forward,1-Math.exp(-13*dt))
+        offset.subVectors(beam,forward).clampLength(0,.24)
+        beam.copy(forward).add(offset).normalize()
+      }
       torch.position.copy(camera.position).add(offset.set(.108,-.09,0).applyQuaternion(camera.quaternion))
-      torch.target.position.copy(camera.position).addScaledVector(forward,9)
-      if(performance.now()-lastShadow>32){
+      torch.target.position.copy(camera.position).addScaledVector(beam,9)
+      if(state.moving||beam.distanceToSquared(forward)>.0002||performance.now()-lastShadow>32){
         torch.shadow.needsUpdate=true
         lastShadow=performance.now()
       }
@@ -181,14 +222,17 @@ export function atmosphere(renderer,scene,camera){
     renderer.setRenderTarget(hdr)
     renderer.render(scene,camera)
     uniforms.shadows.value=sun.shadow.map?.texture??null
+    lens.expose(state,dt)
     renderer.setRenderTarget(haze)
     renderer.render(mist,screen)
     renderer.setRenderTarget(null)
     renderer.render(pass,screen)
   }
+  render.finish=lens.finish
   render.dispose=()=>{
+    lens.dispose()
     removeEventListener('resize',resize)
-    for(const target of [hdr,haze,sun.shadow,torch.shadow,uniforms.weather.value])target.dispose()
+    for(const target of [hdr,haze,sun.shadow,torch.shadow,torch.map,uniforms.weather.value])target.dispose()
     for(const screenScene of [mist,pass]){
       for(const o of screenScene.children){
         o.geometry.dispose()

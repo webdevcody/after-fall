@@ -3,7 +3,7 @@ import {rightAngle,coal,cream,steel,vermilion,teal} from './kit.js'
 import {lettering} from './station.js'
 
 const soot=0x352f2b, frame=0xb9b7a0
-const officeLight=new T.Color(.48,.285,.11)
+const officeLight=new T.Color(.066,.034,.012)
 
 function sash(kit,x,y,w,h,lit=false,boarded=false){
   const {mat:m,group,box,rand}=kit
@@ -48,8 +48,8 @@ function storefront(kit,{side,z,x,width:w,floors,sign,accent,whitewash=0xe1d5c9,
       sash(kit,1.36,1.873,1.395,1.183,false,true)
       box(m.concrete,0x968f84,0,.199,.08,w,.385,.221)
       box(m.paint,accent,-1.12,2.683,.308,2.22,.134,.722,0,.185)
-      box(m.glow,new T.Color(1.72,1.104,.574),-1.123,2.556,.496,1.239,.058,.116)
-      light(-1.123,2.416,.612,0xffb171,8.63,5.12,1.24)
+      box(m.glow,new T.Color(.46,.528,.612),-1.123,2.556,.496,1.239,.058,.116)
+      light(-1.123,2.416,.612,0xc2c8de,2.831,4,1.24)
       for(let i=0;i<floors;i++){
         for(const d of [-1,1])sash(kit,w*d*.235,5.447+2.88*i,1.175,1.526,d===side&&i===0)
       }
@@ -92,9 +92,9 @@ function storefront(kit,{side,z,x,width:w,floors,sign,accent,whitewash=0xe1d5c9,
     if(lit){
       for(const d of [-1,1]){
         box(m.metal,coal,d*2.08,4.205,.448,.11,.086,.966)
-        box(m.glow,new T.Color(2.6,.82,.38),d*2.08,4.136,.892,.39,.081,.19)
+        box(m.glow,new T.Color(.405,.169,.062),d*2.08,4.136,.892,.39,.081,.19)
       }
-      light(2.039,3.966,1.1,0xff6935,4.71,4.8,1.525)
+      light(2.039,3.966,1.1,0xff651b,1.6,4.8,1.109)
     }
   })
 }
@@ -120,33 +120,76 @@ function gable(kit,x,z,width,depth,height,pitch,paint,roof){
   }
 }
 
-function cottage(kit,x,z,side,paint){
-  const {mat:m,box,group,wall,rod,light}=kit
+// Fire took the roof, exposing the crooked rafters and stone foundations.
+// A sealed, debris-filled footprint keeps the silhouette and collision aligned.
+function ruin(kit,x,z,side,w=8.08,d=6.512){
+  const {mat:m,box,group,wall,rod,rand}=kit
   group(x,0,z,-side*rightAngle,()=>{
-    const w=8.08
-    box(m.concrete,0x7a6952,0,.324,-3.21,w,.648,6.43)
-    box(m.wood,paint,0,2.053,-3.22,w,2.876,6.39)
-    wall(0,-2.59,w,7.88,3.55)
-    for(let i=0;i<20;i++)box(m.wood,paint,0,.734+.141*i,0,w,.157,.085,0,-.12)
-    box(m.wood,0x786859,0,.406,.68,w,.35,1.36)
-    for(let i=0;i<3;i++)box(m.wood,0x958568,0,.392-i*.135,1.45+i*.19,1.64,.159,.24)
-    gable(kit,0,-3.17,w,6.561,3.48,.64,paint,0x485359)
-    sash(kit,0,4.39,1,.858,false,true)
-    for(const d of [-1,1]){
-      sash(kit,d*2.168,1.931,1.42,1.371,d===1,d<0)
-      for(const t of [.995,3.738])box(m.wood,frame,d*t,1.813,1.248,.134,2.474,.139)
-      box(m.wood,0xbda886,d*2.354,1.376,1.229,2.759,.087,.143)
-      for(let i=0;i<14;i++)if(i%7!==0)box(m.wood,0xb9a37b,d*(1.13+i*.182),.955,1.236,.052,.76,.069)
+    const y=1.017
+    wall(0,0,w,d,y)
+    box(m.concrete,0xa19382,0,.455,0,w-.09,.91,d-.065)
+    box(m.rubble,0x988780,0,.925,0,w-.13,.137,d-.133)
+    for(let i=0;i<18;i++)group(rand(-w*.343,w*.32),.955,rand(-d*.337,d*.346),rand(-.637,.615),()=>{
+      box(m.rubble,0x938879,0,.218,0,rand(.779,1.892),rand(.217,.56),rand(.57,1.214),rand(-.284,.512),rand(-.25,.473))
+    })
+    function brokenWall(length){
+      const count=Math.ceil(length/.449),span=length/count
+      let h=rand(1.51,3.53)
+      const fracture=rand(.29,.69)*count
+      let segmentHigh=0,first=0
+      for(let i=0;i<count;i++){
+        const x=(i+.5)*span-length*.5
+        h=Math.max(1.13,Math.min(3.68,h+rand(-.76,.68)))
+        const high=Math.abs(i-fracture)<1.35?rand(.945,1.243):h+rand(-.15,.17)
+        const exposed=rand(-.028,.023)
+        const tint=rand()<.42?0xad9681:0xbdad9a
+        box(m.brick,tint,x,high*.5,exposed,span+.002,high,.434+rand(-.02,.033))
+        box(m.rubble,0xb6ada1,x,high-.026,0,span+.009,.223,.458,rand(-.33,.37))
+        // Collapse visible pieces into larger sections for navigation.
+        segmentHigh=Math.max(segmentHigh,high)
+        if(i-first===4||i===count-1){
+          wall((first+i+1)*span*.5-length*.5,0,(i-first+1)*span,.45,segmentHigh)
+          segmentHigh=0;first=i+1
+        }
+        if(i%2===1){
+          box(m.brick,tint,x-.062,high+.087,0,.237,.156,.368,rand(-.39,.264))
+          rod(m.metal,0x3c2c25,[x+.04,high-.045,.085],[x+.14,high+.364,-.021],.011)
+        }
+        if(i%3===1)rod(m.metal,0x57473f,[x,h-.218,.073],[x+rand(-.224,.138),h+rand(.238,.82),.094],.021)
+      }
     }
-    group(0,.427,0,0,()=>door(kit,0,0x704437,true))
-    box(m.paint,0x58504a,0,3.136,.719,8.261,.176,1.987,0,.241)
-    box(m.brick,0xcfbfb3,-2.018,4.507,-3.68,.847,3.369,.862)
-    box(m.concrete,0xa0907e,-2.018,6.209,-3.68,.941,.132,.958)
-    rod(m.metal,steel,[.782,2.806,.257],[.782,2.938,.257],.129)
-    light(.782,2.71,.257,0xffaa53,3.32,4.87,1.2,'fault')
+    for(const s of [-1,1]){
+      group(0,0,s*(d*.5-.207),0,()=>brokenWall(w))
+      group(s*(w*.5-.207),0,0,rightAngle,()=>brokenWall(d-.794))
+      for(let i=-1;i<=1;i++){
+        box(m.wood,0x4a4039,s*w*.229,2.627-i*.176,i*d*.338,w*.621,.209,.201,-s*rand(.17,.52))
+      }
+    }
+    // A torn lintel, charred jambs and a fallen pipe break the facade.
+    for(const side of [-1,1])group(0,0,side*(d*.5+.103),side===1?0:Math.PI,()=>{
+      const skew=rand(-.157,.093)
+      for(const d of [-1,1]){
+        box(m.wood,0x594235,d*1.019,1.169,0,.144,2.311,.147,d*.051)
+        box(m.wood,0x6d5743,d*.974,.952,.065,.127,1.929,.127,d*.041)
+      }
+      box(m.wood,0x776153,-.053,2.212,.054,2.571,.225,.252,skew)
+      box(m.wood,0x57483c,-.273,1.432,.143,2.133,.213,.094,.346)
+      box(m.wood,0x7c6951,.246,1.146,.199,2.207,.147,.13,-.291)
+      rod(m.metal,0x675044,[1.684,.014,.226],[1.51,2.9,-.042],.073)
+      box(m.concrete,0x817864,-.293,.194,.042,2.56,.233,.228)
+      for(let j=0;j<13;j++){
+        const x=rand(-w*.428,w*.43)
+        box(m.rubble,0x887d72,x,.196,rand(.017,.382),rand(.143,.457),rand(.115,.347),.343,rand(-.67,.56))
+      }
+    })
+    box(m.brick,0x88786f,-w*.269,2.618,-.593,.954,5.236,.86)
+    for(let j=-1;j<=1;j++)box(m.brick,0x76665c,-w*.269+j*.317,5.247,-.593,.316,rand(.177,.623),.783)
+    for(let i=0;i<4;i++){
+      box(m.wood,0x463c37,w*.375-i*.173,2.173,d*.087,.126,.181,d*.577,-.027,-.536)
+    }
+    box(m.wood,0x655a4e,w*.301,2.514,d*.037,.114,.143,w*.981,0,.318)
   })
 }
-
 function chapel(kit){
   const {mat:m,group,wall,box,rod,light,label}=kit
   group(9.22,0,-12.99,-rightAngle,()=>{
@@ -177,7 +220,7 @@ function chapel(kit){
       label('shelter',0,3.51,.047,1.297,.837)
       box(m.wood,0x9e8666,0,5.548,.084,.209,2.506,.264)
       box(m.wood,0x9e8666,0,5.931,.084,1.487,.215,.264)
-      light(0,2.673,.374,0xe78840,4.102,4.66,1.16)
+      light(0,2.673,.374,0xf68d3c,1.983,4.66,1.16)
     })
   })
 }
@@ -186,9 +229,9 @@ export function street(kit){
   const {sign}=kit
   for(const [key,text,ground,ink] of [
     ['diner','C R E E K   D I N E R','#782015','#ffdba4'],
-    ['feed','HARDWARE  &  FEED','#2f3632','#f1d8a2'],
+
     ['pharmacy','+   PHARMACY','#27463b','#d7eee0'],
-    ['town','HOLLOW  CREEK   •   POST  OFFICE','#2a3845','#dbcca1'],
+
     ['shelter','EVACUATED','#ecd697','#331e12']
   ])sign(key,g=>{
     g.fillStyle=ground;g.fillRect(0,0,512,256)
@@ -196,9 +239,9 @@ export function street(kit){
     lettering(g,text,184,169,ink,472)
   })
   storefront(kit,{side:-1,z:.18,x:6.56,width:5.184,floors:0,sign:'diner',accent:vermilion,lit:true})
-  storefront(kit,{side:-1,z:-10.14,x:6.251,width:6.3,floors:1,sign:'feed',accent:0x40504d,awning:true})
+  ruin(kit,-9.354,-9.945,-1,5.91,6.218)
   storefront(kit,{side:1,z:6.223,x:6.828,width:6.484,floors:1,sign:'pharmacy',whitewash:0xb8ae9e,accent:teal,lit:true,awning:true})
-  storefront(kit,{side:1,z:.18,x:6.343,width:5.42,floors:2,sign:'town',accent:0x3c464e})
-  cottage(kit,8.41,15.972,1,0xadc2b6)
+  ruin(kit,9.447,.18,1,5.42,6.218)
+  ruin(kit,11.023,15.972,1,8.08,7.88)
   chapel(kit)
 }

@@ -1,6 +1,7 @@
 import {createAmbience} from './ambience.js'
 import {playerSounds} from './audio/actions.js'
-import {between, createMixer, loadRecordings} from './audio/mixer.js'
+import {between, createMixer, loadRecordings, shelterAt} from './audio/mixer.js'
+import {createPerspective} from './audio/perspective.js'
 
 export function createSoundscape(ctx) {
   const {state} = ctx
@@ -8,7 +9,7 @@ export function createSoundscape(ctx) {
   const controller = new AbortController()
   const voices = new WeakMap()
   const nextCue = new Map()
-  let audio, mixer, actions, ambience, loaded = false
+  let audio, mixer, actions, ambience, perspective, loaded = false
   let muted = state.muted, mode = state.mode, foot = 1, beat = 0, lastUI = -1
   let step, growl
   const ready = loadRecordings(bank, controller.signal).then(() => {
@@ -19,6 +20,7 @@ export function createSoundscape(ctx) {
   function startBed() {
     if (!mixer || !loaded || !ctx.camera || controller.signal.aborted || ambience) return
     ambience = createAmbience(ctx, audio, mixer.play, bank)
+    perspective = createPerspective(ctx, audio, mixer.play)
   }
 
   // Only a trusted input event creates the live context. Reuse it across runs.
@@ -57,25 +59,30 @@ export function createSoundscape(ctx) {
   }
 
   function footfall(data, enemy = false, landing = false) {
-    const {x,z} = data.position ?? ctx.camera.position
+    const point = data.position ?? ctx.camera.position
+    const {x,z} = point
     const position = enemy ? data.position : undefined
     const mutant = data.kind === 'mutant'
     const pan = enemy ? 0 : .125 * (foot *= -1)
     const power = enemy ? (mutant ? .8 : .55) : landing ? 1.54 : data.crouching ? .37 : data.running ? 1.26 : 1
     const rate = between(.88, 1.04) * (mutant ? .65 : enemy ? .8 : 1)
-    const street = Math.abs(x) < 3.94 || Math.abs(z + 4.65) < 2
-    const surface = street ? 'gravel' : 'stone'
+    const street = Math.abs(x) < 3.94
+    const rubble = !street && (Math.abs(x) > 7 || Math.abs(z) > 18) && !shelterAt(point)
+    const surface = street || rubble ? 'gravel' : 'stone'
     thud((mutant ? .143 : .078)*power, 0, position)
-    mixer.play(surface, (street ? .29 : .225)*power, {rate, position, pan})
-    if (!enemy && street) mixer.play('water', between(.063,.14)*power, {delay:.024, rate:rate*1.12, pan})
-    if (landing) mixer.play('cloth', .22, {rate:.91, delay:.082})
+    mixer.play(surface, (surface === 'gravel' ? .34 : .25)*power, {rate, position, pan})
+    if (!enemy) {
+      if (street) mixer.play('water', between(.075,.15)*power, {delay:.024, rate:rate*1.12, pan})
+      if (rubble) mixer.play(Math.random() < .27 ? 'twig' : 'mud', .235*power, {delay:.054, rate, pan})
+      perspective?.move(data,landing)
+    }
   }
 
   function voice(name, data, volume, delay = 0) {
     const position = data.enemyPosition ?? data.position
     const mutant = data.kind === 'mutant'
-    if (!voices.has(position)) voices.set(position, between(.88,1.02))
-    const rate = voices.get(position) * (mutant ? .66 : 1) * between(.96,1.04)
+    if (!voices.has(position)) voices.set(position, between(.84,1.16))
+    const rate = voices.get(position) * (mutant ? .66 : 1) * between(.95,1.05)
     // Stop all registers of this actor together if its cry is interrupted.
     mixer.stop(position)
     const params = {rate, position, delay, range:4.6, group:position}
@@ -83,6 +90,10 @@ export function createSoundscape(ctx) {
     if (mutant || !bank[name]) {
       mixer.play(184, volume*1.68, {...params, q:1.6, to:59, duration:.93, attack:.064})
       mixer.play(518, volume*.88, {...params, q:4, to:290, duration:.64, attack:.1})
+    } else if (name === 'attack' || name === 'alert') {
+      // A strained upper register separates the walkers from lower growls.
+      mixer.play(1290*rate, volume*.54, {...params, q:6, to:650, duration:.56, attack:.073})
+      if (rate > 1) mixer.play('pain', volume*.4, {...params, rate:rate*1.22, delay:delay+.056})
     }
   }
 
@@ -102,6 +113,7 @@ export function createSoundscape(ctx) {
       mixer?.mode(mode)
       if (mode !== 'playing') {
         actions?.reset(mode === 'paused')
+        perspective?.reset()
         step = growl = null
         nextCue.clear()
         beat = 0
@@ -116,15 +128,20 @@ export function createSoundscape(ctx) {
       return
     }
     if (!audio || controller.signal.aborted) return
-    if (name === 'start') ambience?.reset()
+    if (name === 'start') {
+      ambience?.reset()
+      perspective?.reset()
+    }
     if (mode === 'playing') actions.event(name,data)
     if (muted) return
     const {play} = mixer
     if (name === 'ui') return click(data.confirm ? .19 : .082, data.confirm)
     if (name === 'pause' || name === 'resume') return click(.21, true)
     if (name === 'death') {
-      play('death', .37, {ui:true, rate:.78})
-      play(112,.19,{duration:2.6, to:35, ui:true})
+      play('death', .32, {ui:true, rate:.78})
+      play('fall', .41, {ui:true, rate:.83, delay:.52, pan:-.26})
+      play(112,.16,{duration:2.6, to:35, ui:true})
+      play(1300,.23,{q:1.38, to:285, attack:.21, duration:1.34, delay:.57, ui:true})
       return
     }
     if (mode !== 'playing') return
@@ -135,6 +152,9 @@ export function createSoundscape(ctx) {
         play('equip', .39, {ui:true, rate:.78})
         break
       case 'wave': ambience?.wave(data.wave); break
+      case 'lightning': ambience?.lightning(position); break
+      case 'shot': mixer.duck(data.weapon === 'carbine' ? .32 : .61); break
+      case 'grab': mixer.duck(.52); break
       case 'hit': {
         if (growl?.data.position === data.enemyPosition) growl = null
         if (!allow('hit', .076)) break
@@ -159,6 +179,7 @@ export function createSoundscape(ctx) {
         break
       case 'enemyStep': step = nearest(step,data,name,10); break
       case 'hurt':
+        mixer.duck(.58)
         thud(.29)
         play('hurt', .4, {rate:between(.85,.95), delay:.037})
         break
@@ -173,6 +194,7 @@ export function createSoundscape(ctx) {
     if (mode !== 'playing') return
     actions.update(dt, muted)
     if (muted) return
+    perspective?.update(dt,time)
     if (step && allow('step',step.distance < 4 ? .123 : .204)) footfall(step.data,true)
     if (growl && !state.grabbed && allow('growl',.72)) {
       const alert = growl.name === 'aggro'

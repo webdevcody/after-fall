@@ -30,11 +30,14 @@ async function makeMaterials(atlas){
     mat.userData.meters=meters
     return mat
   }
-  const [asphalt,brick,concrete,floor,wood,paint]=await Promise.all([
+  const [asphalt,brick,concrete,floor,wood,paint,bark,rubble]=await Promise.all([
     surface('town/worn_asphalt',2.4,.54),surface('town/brick_wall_02',2.1),
     surface('concrete',3.9),surface('concrete_floor_damaged_01',2.8),
-    surface('rough_wood',1.8),surface('rusty_metal_03',1.65,.45)
+    surface('rough_wood',1.8),surface('rusty_metal_03',1.65,.45),
+    surface('town/knotted_pine_bark',1.34,.84),surface('town/rubble',2.21,.83)
   ])
+  bark.normalScale.setScalar(1.25)
+  rubble.normalScale.setScalar(.733)
   // Use rust density, not the yellow pigment baked into the source photo,
   // to break through the different colors of enamel.
   paint.normalScale.setScalar(.55)
@@ -47,12 +50,23 @@ async function makeMaterials(atlas){
       diffuseColor.rgb=mix(diffuseColor.rgb*(.73+.64*patina.r),patina*vec3(.78,.66,.59),chip*.91);
     `)
   }
-  const glass=new T.MeshStandardMaterial({vertexColors:true,roughness:.3,metalness:.12})
+  // Reuse an unrelated material as a large-scale stain mask. The vertical
+  // projection follows masonry joints while darkening old water streaks.
+  brick.onBeforeCompile=s=>{
+    s.uniforms.deposit={value:rubble.map}
+    s.fragmentShader='uniform sampler2D deposit;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float stain=texture2D(deposit,vMapUv*vec2(.74,.241)).r;
+      float soot=texture2D(deposit,vMapUv*.32).r;
+      diffuseColor.rgb*=.38+.69*smoothstep(.128,.422,stain*.57+soot*.43);
+    `)
+  }
+  const glass=new T.MeshStandardMaterial({vertexColors:true,roughness:.517,metalness:.075})
   glass.onBeforeCompile=s=>{
     s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 reflected=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
       float sheen=.003+.047*pow(1.-saturate(dot(normal,geometryViewDir)),3.);
-      outgoingLight=diffuseColor.rgb*.068+outgoingLight*.35+
+      outgoingLight=diffuseColor.rgb*.068+outgoingLight*.174+
         vec3(.5,.68,.74)*sheen*smoothstep(-.19,.3,reflected.y);
       #include <opaque_fragment>
     `)
@@ -60,14 +74,14 @@ async function makeMaterials(atlas){
   const flat=new T.MeshStandardMaterial({vertexColors:true,roughness:.67})
   const metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.31,metalness:.48})
   const sign=new T.MeshStandardMaterial({vertexColors:true,map:atlas,roughness:.59})
-  const litSign=new T.MeshStandardMaterial({vertexColors:true,map:atlas,emissiveMap:atlas,emissive:0xffe5c1,emissiveIntensity:.82,roughness:.56})
+  const litSign=new T.MeshStandardMaterial({vertexColors:true,map:atlas,emissiveMap:atlas,emissive:0xffe5c1,emissiveIntensity:.34,roughness:.56})
   const glow=new T.MeshBasicMaterial({vertexColors:true})
   const shadow=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,map:canvasTexture(128,128,g=>{
     const gradient=g.createRadialGradient(64,64,4,64,64,64)
     for(const [k,a] of [[0,.9],[.48,.65],[.78,.23],[1,0]])gradient.addColorStop(k,'rgba(0,0,0,'+a+')')
     g.fillStyle=gradient;g.fillRect(0,0,128,128)
   })})
-  return {asphalt,brick,concrete,floor,wood,paint,glass,flat,metal,sign,litSign,glow,shadow}
+  return {asphalt,brick,concrete,floor,wood,paint,bark,rubble,glass,flat,metal,sign,litSign,glow,shadow}
 }
 
 // Build into indexed arrays by material. Even the nails, shop stock, wheels,
@@ -103,9 +117,9 @@ export async function townKit(scene){
       normal.fromBufferAttribute(source.normal,i).applyMatrix3(nmat).normalize()
       p.push(position.x,position.y,position.z)
       n.push(normal.x,normal.y,normal.z)
-      const dark=span?1-.36*Math.max(0,1-Math.abs(position.y)*2):1
+      const dark=span?1-.44*Math.max(0,1-Math.abs(position.y)*1.59):1
       c.push(color.r*dark,color.g*dark,color.b*dark)
-      if(span){
+      if(span&&m!==mat.bark){
         const {x,y,z}=position
         if(Math.abs(normal.y)>.7)uv.push(x/span,-z/span)
         else uv.push((Math.abs(normal.x)>.7?z:x)/span,y/span)
@@ -198,12 +212,12 @@ export async function townKit(scene){
     g.fillStyle=ramp;g.fillRect(0,0,128,128)
   })
   const lamps=[]
-  function light(x,y,z,color,power,range,radius,mode='steady'){
+  function light(x,y,z,color,power,range,radius,mode='steady',beam=0){
     const sprite=new T.Sprite(new T.SpriteMaterial({map:halo,color,opacity:.75,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
     sprite.position.set(x,y,z).applyMatrix4(basis)
     sprite.scale.setScalar(radius)
     scene.add(sprite)
-    lamps.push({sprite,power,range,mode})
+    lamps.push({sprite,power,range,mode,beam})
   }
   const slots=Array.from({length:5},()=>new T.PointLight(0xffffff,0,5,1.9))
   scene.add(...slots)
@@ -215,7 +229,7 @@ export async function townKit(scene){
       const blink=mode==='beacon'?.2+.8*Math.pow(.5+.5*Math.sin(t*3.8),3):
         mode==='fault'&&Math.sin(t*3.48)+Math.cos(t*7.9)>1.51?.13+.62*Math.max(0,Math.sin(t*71)):1
       lamp.level=blink*power
-      sprite.material.opacity=.7*blink*T.MathUtils.smoothstep(d,.3,1.4)*(1-T.MathUtils.smoothstep(d,15,36))
+      sprite.material.opacity=.665*blink*T.MathUtils.smoothstep(d,.3,1.4)*(1-T.MathUtils.smoothstep(d,15,36))
       lamp.distance=d-range*.5
     }
     lamps.sort((a,b)=>a.distance-b.distance)
