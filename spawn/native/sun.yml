@@ -1,0 +1,4 @@
+moon:
+  light/sun: { intensity: 0.19, angle: 0.03 }
+  rotation: [-0.5233, 2.6538, 0]
+  color: [0.91, 0.039, 261]

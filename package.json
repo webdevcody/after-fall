@@ -6,12 +6,15 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "spawn": "node spawn/cli.mjs"
   },
   "dependencies": {
     "three": "0.170.0"
   },
   "devDependencies": {
-    "vite": "6.4.6"
+    "esbuild": "0.25.12",
+    "vite": "6.4.6",
+    "yaml": "2.9.1"
   }
 }

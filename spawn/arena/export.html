@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Hollow Creek arena export</title>
+<base href="../../">
+<p>Preparing the standalone arena…</p>
+<script type="module">
+  import {exportArena} from '/spawn/arena/generate.js'
+  const {layout,glb}=await exportArena()
+  document.querySelector('p').textContent='Download the static model and the matching simulation layout.'
+  for(const [name,body,type] of [['town.glb',glb,'model/gltf-binary'],['layout.json',JSON.stringify(layout,null,2)+'\n','application/json']]){
+    const a=document.createElement('a')
+    a.textContent=a.download=name
+    a.href=URL.createObjectURL(new Blob([body],{type}))
+    document.body.append(a,document.createElement('br'))
+  }
+</script>

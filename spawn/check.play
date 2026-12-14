@@ -1,0 +1,26 @@
+await clock.wait(.65)
+const mine = () => {
+  for (const t of having("arena", "player")) if (t.player === me) return t.arena
+}
+check("The title menu loaded", mine()?.mode === "menu")
+await hand.tap("Enter", .09)
+await clock.wait(.6)
+check("Wave one begins with three enemies", mine()?.wave === 1 && mine()?.remaining >= 3)
+hand.mouse.down(0)
+await clock.wait(.08)
+hand.mouse.up(0)
+await clock.wait(.3)
+check("First shot consumed a round", mine()?.ammo < 12)
+await hand.tap("KeyR", .1)
+await clock.wait(2)
+check("Reload refilled the pistol", mine()?.ammo === 12 && !mine()?.reloading)
+await hand.tap("KeyP", .1)
+check("Pause opens", mine()?.mode === "paused")
+await hand.tap("KeyP", .1)
+const grabbed = await clock.until(() => mine()?.grabbed, 17)
+check("An infected reached the player", grabbed)
+if (grabbed) {
+  await hand.tap("Space", .08)
+  await clock.wait(.35)
+  check("One Space press breaks the grab", !mine()?.grabbed && mine()?.mode === "playing")
+}
