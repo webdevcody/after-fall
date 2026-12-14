@@ -39,15 +39,26 @@ export function bracePose(age,push,reduced){
   return (1-push)*(.53+.46*settle+.14*settle*Math.sin(23*age))
 }
 
-// Camera art only. A sharp angular attack is followed by the weight of
-// the palm, with a small counter-motion in the last part of the return.
+// Keep the glove, paint and separate insert on a common pivot. The
+// exchange opens the framing just enough to show both moving pieces.
+export function cameraHold(id,aim,low,run,alert,raise,out={}){
+  const long=cupped(id),sway=1-aim
+  const space=ease(raise,0,9)
+  out.x=((long?10.95:8.17)-2.28*alert+8.63*low+1.62*run+(long?2.35:.87)*space)*sway
+  out.y=((long?-8.52:-8.16)-(long?2.63:1.18)*space-4.27*run)*sway-low*(long?30.4:29.18)
+  out.z=blend(long?-39.58:-44.7,long?-37.91:-39.42,aim)+2.8*run*sway+2.66*low-(long?6.94:4.88)*space
+  return out
+}
+
+// Depth leads the movement. A smaller, delayed angular pulse and a
+// short counter-motion keep the foreground from expanding like a zoom.
 // Values are [peak time, settle time, angle, lift, pressure] in rig space.
 const strokes={
-  pistol: [.027,.211,.318,3.97,3.63],
-  deagle: [.032,.236,.409,5.12,4.31],
-  carbine:[.018,.112,.14,2.31,1.78],
-  ak:     [.021,.155,.196,3.18,2.38],
-  scatter:[.033,.338,.277,4.29,3.18]
+  pistol: [.027,.211,.052,.38,6.42],
+  deagle: [.032,.236,.071,.42,8.21],
+  carbine:[.018,.112,.025,.21,4.83],
+  ak:     [.021,.155,.033,.24,5.95],
+  scatter:[.033,.338,.054,.37,7.46]
 }
 function impulse(t,crest,end){
   if(t<crest){
@@ -64,12 +75,12 @@ export function shotPose(id,age,focus,reduced,out={}){
     return out
   }
   const [crest,end,angle,height,push]=track
-  const strength=(1-.24*focus)*(reduced?.28:1)
-  const follow=impulse(age,crest*1.41,end*.92)
+  const strength=(1-.12*focus)*(reduced?.28:1)
+  const follow=impulse(age,crest*1.62,end*.92)
   const recoil=impulse(age,crest,end*.8)
   const settle=Math.sin(Math.PI*ease(age,end*.62,end))**2
-  out.pitch=angle*strength*(.86*recoil+.14*follow-.073*settle)
+  out.pitch=angle*strength*(.14*recoil+.86*follow-.073*settle)
   out.y=height*strength*(.37*recoil+.63*follow-.048*settle)
-  out.z=push*strength*impulse(age,crest*.8,end*.72)
+  out.z=push*strength*(.93*recoil+.07*follow-.052*settle)
   return out
 }

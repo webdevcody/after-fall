@@ -143,7 +143,7 @@ test('pin camera settles at face level and returns to the selected posture at di
   }
 })
 
-test('a planted stride keeps a quiet horizon at speed and stops with actual travel',()=>{
+test('a planted stride keeps a weighted but bounded horizon at speed and stops with actual travel',()=>{
   for(const fps of [15,30,60,144]){
     const rig=carriage(),s={...runner(),moving:true}
     const roll=[],eye=[]
@@ -154,8 +154,8 @@ test('a planted stride keeps a quiet horizon at speed and stops with actual trav
       eye.push(shift.height)
     }
     const span=values=>Math.max(...values)-Math.min(...values)
-    assert.ok(span(roll)>.006&&span(roll)<.013)
-    assert.ok(span(eye)>.02&&span(eye)<.034)
+    assert.ok(span(roll)>.022&&span(roll)<.032)
+    assert.ok(span(eye)>.043&&span(eye)<.057)
     const phase=s.stridePhase
     s.moving=false
     for(let i=0;i<fps;i++)rig.update(s,1/fps,0,0)
@@ -192,13 +192,16 @@ test('rapid actions recover before the next center sample at every refresh rate'
         const pose=shotPose(weapon,age,+aim,false)
         const quiet=shotPose(weapon,age,+aim,true)
         assert.ok(Math.abs(quiet.pitch)<=.29*Math.abs(pose.pitch))
+        assert.ok(Math.abs(quiet.z)<=.29*Math.abs(pose.z))
+        assert.ok(Math.abs(pose.pitch)<.075)
+        if(pose.z>1)assert.ok(pose.z>5*Math.abs(pose.y))
         if(age>=equipment[weapon].cadence)assert.deepEqual(pose,{pitch:0,y:0,z:0})
-        peak=Math.max(peak,pose.pitch)
+        peak=Math.max(peak,pose.z)
         lift=Math.max(lift,s.shotLift)
         actions.update(dt)
       }
       assert.equal(events,5)
-      assert.ok(peak>.015&&peak<.42&&lift>.0005&&lift<.022,weapon+' at '+fps)
+      assert.ok(peak>1&&peak<8.3&&lift>.0001&&lift<.0043,weapon+' at '+fps)
       s.reducedMotion=true
       assert.equal(rig.update(s,dt,0,0).pitch,0)
       assert.equal(s.shotLift,0)

@@ -109,10 +109,13 @@ for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects 
 
 for(const id of ['ak','carbine','scatter'])test(id+' centers its whole silhouette after raising and returning from motion',t=>{
   const {state,camera,eye,frame,model}=fixture(t,id)
-  // Sample the rendered shape itself, from the narrow section to the
-  // broad lower edge. A centered ring alone can mask a skewed foreground.
-  const contour=id==='carbine'?[12.83,15.97,18.19]:[12.42,14.49,18.29]
-  const sections=[...contour,21.26,22.56,24.43,26.72].map(z=>{
+  // Check the actual rounded surface above the palm, independent of the
+  // center marker. No part of the extended case model belongs in this rig.
+  for(const mesh of model.children){
+    const {position}=mesh.geometry.attributes
+    for(let i=0;i<position.count;i++)assert.ok(position.getZ(i)<6.1,'rear geometry visible')
+  }
+  const sections=[4.79,5.16,5.385,5.525,5.69,5.812,5.911,6.019].map(z=>{
     const box=new T.Box3()
     for(const mesh of model.children){
       const p=mesh.geometry?.attributes.position
@@ -169,16 +172,15 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
 })
 
 // Projection can hide a sleeve passing through the foreground. A common
-// diagonal plane must separate the entire rear contour from the jacket,
+// local height plane must separate the visible return from the jacket,
 // even as both shapes overlap on screen during the exchange.
 function jacketClearance(model,arm){
-  const normal=new T.Vector3(1,-1.2,-.89).normalize()
   const p=new T.Vector3(),matrix=new T.Matrix4()
-  let limit=-Infinity
+  let limit=Infinity
   for(const child of model.children){
     const a=child.geometry.attributes.position
-    for(let i=0;i<a.count;i++)if(a.getZ(i)>=10){
-      limit=Math.max(limit,p.fromBufferAttribute(a,i).dot(normal))
+    for(let i=0;i<a.count;i++)if(a.getZ(i)>=4.79&&a.getY(i)>5.29){
+      limit=Math.min(limit,a.getY(i))
     }
   }
   assert.ok(Number.isFinite(limit))
@@ -189,8 +191,8 @@ function jacketClearance(model,arm){
       matrix.copy(model.matrixWorld).invert().multiply(mesh.matrixWorld)
       const a=mesh.geometry.attributes.position
       for(let i=0;i<a.count;i++){
-        const d=p.fromBufferAttribute(a,i).applyMatrix4(matrix).dot(normal)
-        gap=Math.min(gap,d-limit)
+        const y=p.fromBufferAttribute(a,i).applyMatrix4(matrix).y
+        gap=Math.min(gap,limit-y)
       }
     })
     return gap
@@ -517,13 +519,15 @@ test('the sword rises smoothly from exploration, clears during a pin and release
   assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
 })
 
-for(const id of ['pistol','deagle','ak','carbine','scatter'])test(id+' lifts then settles vertically in the rendered focus view',t=>{
+for(const id of ['pistol','deagle','ak','carbine','scatter'])test(id+' compresses toward the camera without jumping above the rendered center',t=>{
   const {state,eye,vm,model,marker}=fixture(t,id)
   state.aiming=true
   const sample=dt=>{
     vm.update(dt)
     vm.render()
-    return marker.clone().applyMatrix4(model.matrixWorld).project(eye).multiplyScalar(360)
+    const world=marker.clone().applyMatrix4(model.matrixWorld)
+    const p=world.clone().project(eye).multiplyScalar(360)
+    return {x:p.x,y:p.y,depth:-world.z}
   }
   for(let i=0;i<50;i++)sample(1/60)
   for(const fps of [30,60,120]){
@@ -532,16 +536,20 @@ for(const id of ['pistol','deagle','ak','carbine','scatter'])test(id+' lifts the
       state.reducedMotion=reduced
       vm.event('shot',{weapon:id})
       const dt=1/fps,start=sample(dt)
-      let top=0
+      let push=0
       for(let i=1;i<=Math.ceil(equipment[id].cadence*fps);i++){
         const p=sample(dt)
         assert.ok(Math.abs(p.x)<.001,'pulse drifted across center')
-        top=Math.max(top,p.y)
-        if(i*dt>=equipment[id].cadence)assert.ok(Math.abs(p.y-start.y)<.001)
+        push=Math.max(push,start.depth-p.depth)
+        assert.ok(Math.abs(p.y-start.y)<5,'vertical jump of '+p.y+' pixels')
+        if(i*dt>=equipment[id].cadence){
+          assert.ok(Math.abs(p.y-start.y)<.001)
+          assert.ok(Math.abs(p.depth-start.depth)<1e-6)
+        }
       }
-      if(reduced)assert.ok(top<previous*.36)
-      else assert.ok(top>15&&top<55,id+' peak '+top)
-      previous=top
+      if(reduced)assert.ok(push<previous*.31)
+      else assert.ok(push>.035&&push<.08,id+' pressure '+push)
+      previous=push
     }
   }
 })

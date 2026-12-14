@@ -28,7 +28,7 @@ test('the Blender paint groups retain their UVs, winding and unit corner normals
   }
 })
 
-test('the miniature keeps the color separation and silhouette without the camera extension',()=>{
+test('the miniature keeps the complete silhouette while held art stops at the palm',()=>{
   const bounds=[]
   for(const detail of [true,false]){
     const part=new Part({})
@@ -47,6 +47,6 @@ test('the miniature keeps the color separation and silhouette without the camera
   }
   const [foreground,miniature]=bounds
   assert.ok(Math.abs(foreground.min.z-miniature.min.z)<.01)
-  assert.ok(foreground.max.z>miniature.max.z+4)
+  assert.ok(foreground.max.z<6.1&&miniature.max.z>20)
   assert.ok(miniature.min.y<foreground.min.y-3)
 })

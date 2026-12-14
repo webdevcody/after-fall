@@ -2,7 +2,7 @@ import * as T from 'three'
 import { inventoryMaterials, glove, cradleGlove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
 import { exchange, reloadCues } from '../shared/reload-motion.js'
 import { arenaModel, insertModel } from '../shared/models/arena-models.js'
-import { bracePose, supportingPose, cradleWrist, sleeveDirection, shotPose } from '../shared/hold-motion.js'
+import { bracePose, supportingPose, cradleWrist, sleeveDirection, cameraHold, shotPose } from '../shared/hold-motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
@@ -283,7 +283,7 @@ export function createViewmodel(ctx) {
   knife.name='First-person knife'
   const handTools={knife:{model:knife,smear},sword:heavyModel('sword',m),sledge:heavyModel('sledge',m)}
   const right = glove(m), support = glove(m,true), free = glove(m,true,true)
-  const cradle=cradleGlove(m),resting={}
+  const cradle=cradleGlove(m),resting={},hold={}
   const fitted=glove(m,false,false,false,true)
   fitted.name='Fitted hand'
   fitted.rotation.set(-.155,0,-.058)
@@ -524,14 +524,12 @@ export function createViewmodel(ctx) {
       showInsert(pair[index],pose.old,!palms)
       showInsert(pair[1-index],pose.fresh,!palms)
       const offset=extra?extra.markerHeight-shellY:markerOffset
-      const baseX=(extra?14.34:9.38)-inertia.alert*2.7
-      const baseY=extra?-11.57:-9.48
+      cameraHold(equip,aim,low,sprint,inertia.alert,body.y,hold)
       rig.position.set(
-        (baseX+low*8.63+sprint*1.62-hit*2)*sway+dx,
-        lerp(baseY,-offset,aim)+dy-(sprint*4.27+dip*2.32+air*.88+hit*5)*sway
-          -carry*(extra?29.87:29.18)-collect*4.62,
-        lerp(extra?-47.4:-50.13,extra?-45.8:-42.6,aim)+(sprint*2.8+dip*1.19+air*.72+hit*2+inertia.z)*sway
-          +low*5.2+collect*.81)
+        hold.x-hit*2*sway+dx,
+        hold.y-offset*aim+dy-(dip*2.32+air*.88+hit*5)*sway
+          -(carry-low)*(extra?30.4:29.18)-collect*4.62,
+        hold.z+(dip*1.19+air*.72+hit*2+inertia.z)*sway+collect*.81)
       rig.rotation.order='YXZ'
       const restRoll=extra?0:-.074
       frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
