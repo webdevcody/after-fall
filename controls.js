@@ -1,0 +1,163 @@
+import * as T from 'three'
+
+export function controls(ctx){
+  const {input,state,camera,renderer,action,emit}=ctx
+  const {keys,pressed}=input
+  const canvas=renderer.domElement
+  const motion=new T.Vector3()
+  const up=new T.Vector3(0,1,0)
+  const down=key=>Number(keys.has(key))
+  const playing=()=>state.mode==='playing'
+
+  let pendingClick=false,drag=0
+  function clear(){
+    pendingClick=false
+    pressed.clear()
+    keys.clear()
+    input.dx=input.dy=0
+    input.fire=input.aim=false
+  }
+  function lock(){
+    if(document.pointerLockElement===canvas)return
+    try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{/* drag fallback */}
+  }
+  function look(dx,dy){
+    if(state.grabbed)return
+    const sensitivity=.00215*state.sensitivity*(state.aiming?.65:1)
+    camera.rotation.y-=dx*sensitivity
+    camera.rotation.x=T.MathUtils.clamp(camera.rotation.x-dy*sensitivity,-1.48,1.48)
+    input.dx+=dx
+    input.dy+=dy
+  }
+  function unlock(){emit('unlock')}
+  addEventListener('pointerdown',unlock,true)
+  addEventListener('keydown',unlock,true)
+  addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.metaKey||e.altKey)return
+    if(e.code==='Escape'&&!e.repeat){
+      if(playing())action('pause')
+      else if(state.mode==='paused')action('resume')
+      return
+    }
+    if(!playing())return
+    if(e.code==='KeyM'&&!e.repeat)action('mute')
+    if(e.code==='Space'||e.code.startsWith('Arrow')||e.ctrlKey)e.preventDefault()
+    if(!e.repeat)pressed.add(e.code)
+    keys.add(e.code)
+  })
+  addEventListener('keyup',e=>keys.delete(e.code))
+  canvas.addEventListener('contextmenu',e=>e.preventDefault())
+  canvas.addEventListener('mousedown',e=>{
+    if(!playing())return
+    if(e.button===0){
+      if(document.pointerLockElement===canvas){
+        pressed.add('Mouse0')
+        input.fire=true
+      }else{
+        // Embedded browsers may deny pointer lock. Dragging to look must
+        // remain possible without spending ammunition.
+        pendingClick=true
+        drag=0
+      }
+    }
+    if(e.button===2)input.aim=true
+  })
+  addEventListener('mouseup',e=>{
+    if(e.button===0){
+      if(pendingClick&&drag<5&&playing())pressed.add('Mouse0')
+      pendingClick=false
+      input.fire=false
+    }
+    if(e.button===2)input.aim=false
+  })
+  addEventListener('mousemove',e=>{
+    if(!playing())return
+    if(pendingClick)drag+=Math.hypot(e.movementX,e.movementY)
+    if(document.pointerLockElement===canvas||e.buttons)look(e.movementX,e.movementY)
+  })
+  let wasLocked=false
+  document.addEventListener('pointerlockchange',()=>{
+    const locked=document.pointerLockElement===canvas
+    if(wasLocked&&!locked&&playing())action('pause')
+    wasLocked=locked
+  })
+  addEventListener('blur',()=>{
+    clear()
+    if(playing())action('pause')
+  })
+
+  let feet=0,vy=0,eye=1.57,distance=0
+  function spawn([x,z,yaw],pitch=-.08){
+    clear()
+    feet=ctx.level.height(x,z)
+    eye=1.57
+    vy=distance=0
+    camera.position.set(x,feet+eye,z)
+    camera.rotation.set(pitch,yaw,0,'YXZ')
+    state.grounded=true
+    camera.fov=68
+    camera.updateProjectionMatrix()
+  }
+  function update(dt){
+    const pos=camera.position
+    look((down('ArrowRight')-down('ArrowLeft'))*dt*670,(down('ArrowDown')-down('ArrowUp'))*dt*670)
+    state.crouching=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight')
+    state.running=!state.crouching&&!state.aiming&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
+    const wet=false
+    const speed=(state.crouching?1.55:state.aiming?1.9:state.running?5.1:2.85)
+    motion.set(down('KeyD')-down('KeyA'),0,down('KeyS')-down('KeyW')).normalize().applyAxisAngle(up,camera.rotation.y)
+    if(state.grabbed){
+      motion.set(0,0,0)
+      state.crouching=state.running=false
+      const source=ctx.survivors.grabber()
+      if(source){
+        const dx=source.x-pos.x,dz=source.z-pos.z
+        const turn=Math.atan2(-dx,-dz)-camera.rotation.y
+        camera.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-14*dt))
+        const y=T.MathUtils.clamp(pos.y-.11,source.y+1.1,source.y+1.56)
+        camera.rotation.x=T.MathUtils.damp(camera.rotation.x,Math.atan2(y-pos.y,Math.hypot(dx,dz)),13,dt)
+      }
+      if(pressed.delete('Space'))ctx.survivors.shove()
+    }
+    const x=pos.x,z=pos.z
+    ctx.move(pos,motion.x*dt*speed,motion.z*dt*speed,.22)
+    ctx.survivors?.blockPlayer(pos,.22)
+    ctx.move(pos,0,0,.22)
+    const travel=Math.hypot(pos.x-x,pos.z-z)
+    state.speed=travel/Math.max(dt,.001)
+    state.moving=state.speed>.08
+    state.running&&=state.moving
+    const ground=ctx.level.height(pos.x,pos.z)
+    if(pressed.has('Space')&&state.grounded&&!state.crouching){
+      vy=5.45
+      state.grounded=false
+      emit('jump')
+    }
+    if(state.grounded){
+      feet=T.MathUtils.damp(feet,ground,24,dt)
+      distance+=travel
+      if(distance>=(state.running?1.22:.9)){
+        emit('step',{position:pos.clone(),running:state.running,crouching:state.crouching,wet})
+        distance=0
+      }
+    }else{
+      vy-=15.8*dt
+      feet+=vy*dt
+      if(feet<=ground&&vy<0){
+        feet=ground
+        state.grounded=true
+        vy=0
+        emit('land')
+      }
+    }
+    eye=T.MathUtils.damp(eye,state.crouching?.94:1.57,15,dt)
+    pos.y=feet+eye
+    const target=state.aiming?52:state.running?71:68
+    if(Math.abs(camera.fov-target)>.01){
+      camera.fov=T.MathUtils.damp(camera.fov,target,14,dt)
+      camera.updateProjectionMatrix()
+    }
+    camera.updateMatrixWorld()
+  }
+  return {lock,spawn,clear,update}
+}

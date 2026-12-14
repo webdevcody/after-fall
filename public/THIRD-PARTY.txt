@@ -1,0 +1,88 @@
+AFTERFALL • HOLLOW CREEK
+Asset credits and third-party notices
+
+CHARACTERS
+
+The infected worker base model was generated using Tripo Studio.
+The rig, animation and mutant adaptation were created locally in Blender.
+The supplied GLB files retain Tripo's embedded AI content metadata.
+https://www.tripo3d.ai/terms
+
+SURFACE MATERIALS
+
+Poly Haven • CC0 1.0
+https://polyhaven.com/license
+https://polyhaven.com/a/brick_wall_02
+https://polyhaven.com/a/concrete
+https://polyhaven.com/a/concrete_floor_damaged_01
+https://polyhaven.com/a/fern_02
+https://polyhaven.com/a/fir_tree_01
+https://polyhaven.com/a/forest_leaves_03
+https://polyhaven.com/a/rough_wood
+https://polyhaven.com/a/rusty_metal_03
+https://polyhaven.com/a/worn_asphalt
+
+TYPE
+
+Barlow Condensed
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+SIL Open Font License 1.1, included in interface/OFL.txt.
+
+RECORDED SOUND
+
+CC0 1.0 • https://creativecommons.org/publicdomain/zero/1.0/
+The recordings below have been edited and packed into audio sprites.
+The game synthesizes additional tones and environmental effects in Web Audio.
+
+yaya-dc       https://freesound.org/people/yaya-dc/sounds/667775/
+kvgarlic      https://freesound.org/people/kvgarlic/sounds/435206/
+TRP           https://freesound.org/people/TRP/sounds/574391/
+Walking.With.Microphones
+              https://freesound.org/people/Walking.With.Microphones/sounds/556219/
+marcusgar     https://freesound.org/people/marcusgar/sounds/360945/
+
+ArcadeParty   https://opengameart.org/content/zombie-skeleton-monster-voice-effects
+artisticdude  https://opengameart.org/content/zombies-sound-pack
+              https://opengameart.org/content/swishes-sound-pack
+              https://opengameart.org/content/rpg-sound-pack
+Darsycho      https://opengameart.org/content/zombie-moans
+Ogrebane      https://opengameart.org/content/monster-sound-pack-volume-1
+Kenney        https://kenney.nl/assets/impact-sounds
+              https://kenney.nl/assets/rpg-audio
+Fantozzi      https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+TinyWorlds    https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+rubberduck    https://opengameart.org/content/100-cc0-sfx-2
+              https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+Independent.nu
+              https://opengameart.org/content/8-wet-squish-slurp-impacts
+qubodup       https://opengameart.org/content/impact
+Zane Little Music
+              https://opengameart.org/content/fleshy-bone-breaksnap-sfx
+Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney
+              https://opengameart.org/content/the-free-firearm-sound-library
+
+SOFTWARE
+
+three.js • https://threejs.org/
+
+The MIT License
+
+Copyright © 2010-2024 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

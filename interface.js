@@ -1,0 +1,348 @@
+import './interface.css'
+import {equipment} from './campaign.js'
+
+const icons = {
+  headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2Zm18 0a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z',
+  lamp: 'M4 9h9l4-3h3v12h-3l-4-3H4ZM17 7v10M8 12h2',
+  crouch: 'M13 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 20h6l-3-6 4-6 3 4h6M7 14h8l2 6',
+  knife: 'm3 21 5-5m-3-3 6 6m-4-4L19 3h2c0 4-2 8-5 10l-6 4',
+  cross: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'
+}
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`
+const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+  <circle cx="16" cy="16" r="3.2"/>
+  <path id="af-blade" d="M29 8A15 15 0 0 1 29 23.5L20.4 18.5A5 5 0 0 0 20.4 13.5Z"/>
+  <use href="#af-blade" transform="rotate(120 16 16)"/><use href="#af-blade" transform="rotate(-120 16 16)"/>
+</svg>`
+const bindings = [
+  ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
+  ['Jump', 'Space'], ['Break grab', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
+  ['Attack', 'Left click'], ['Aim', 'Right click'], ['Reload', 'R'], ['Pistol / Knife', '1 / 2'],
+  ['Scattergun', '3'], ['Carbine', '4'], ['Switch weapon', 'Q'], ['Toggle sound', 'M'], ['Toggle HUD', 'H']
+]
+const weapons = Object.keys(equipment)
+const button = (id, label, extra = '') =>
+  `<button type="button" data-action="${id}" class="af-item"><span>${label}</span>${extra}</button>`
+const label = text => `<div class="af-label">${radiation}<span>${text}</span></div>`
+const heading = title => `<h1>${title}</h1>`
+const back = button('back', 'Back', '<kbd>Esc</kbd>')
+const controls = `<dl class="af-bindings">${bindings.map(([name, key]) =>
+  `<div><dt>${name}</dt><dd><kbd>${key}</kbd></dd></div>`).join('')}</dl>`
+const number = new Intl.NumberFormat('en-US', {maximumFractionDigits:0})
+const two = n => String(Math.trunc(n)).padStart(2, '0')
+const clock = seconds => Math.floor(seconds / 60) + ':' + two(seconds % 60)
+const persistent = `
+  <div class="af-screen" hidden>
+    <div role="dialog" aria-modal="true" aria-label="Afterfall" class="af-panel"></div>
+    <div class="af-footer">${icon('headphones')} Headphones recommended</div>
+  </div>
+  <div class="af-hud" hidden>
+    <div class="af-injury"></div>
+    <div class="af-round">
+      <div class="af-counter"><span class="af-wave"></span><span class="af-timer" role="timer" aria-label="Next wave"></span></div>
+      <div class="af-progress"><i></i></div>
+      <div class="af-hostiles"></div>
+    </div>
+    <div class="af-tally">
+      <div class="af-points">Score <span class="af-score"></span></div>
+      <div class="af-kills"></div>
+      <div class="af-gain" hidden></div>
+    </div>
+    <div class="af-reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="af-hit" hidden></div>
+    <div class="af-prompt" role="status" hidden><kbd></kbd><span></span></div>
+    <div role="status" class="af-notice">
+      <div class="af-incoming" hidden><span></span><strong></strong></div>
+      <div class="af-message"></div>
+    </div>
+    <div class="af-vitals">
+      ${icon('cross')}<span class="af-hp" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"></span>
+      <div class="af-bar"><i></i></div>
+      <span class="af-torch" aria-label="Flashlight on">${icon('lamp')}</span>
+      <span class="af-low" aria-label="Crouched">${icon('crouch')}</span>
+    </div>
+    <div class="af-inventory">
+      <div class="af-reload"></div>
+      <div class="af-ammo"><span class="af-loaded"></span><span class="af-reserve"></span></div>
+      <div class="af-weapon">${icon('knife')}<kbd></kbd><span></span></div>
+    </div>
+  </div>
+  <div class="af-grab" role="alert" hidden>
+    <div>Press <kbd>Space</kbd> once to shove</div>
+  </div>`
+
+function records({bestScore, bestWave}, newBest) {
+  return `<div class="af-record">${newBest ? 'New best' : 'High score'} <b>${number.format(bestScore)}</b>
+    <span></span> Top wave <b>${two(bestWave)}</b></div>`
+}
+
+function summary(s) {
+  const stats = {
+    Score: number.format(s.score),
+    Wave: two(s.wave),
+    Kills: number.format(s.kills),
+    Time: clock(s.time)
+  }
+  return `<dl class="af-summary">${Object.entries(stats).map(([name, value]) =>
+    `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>`
+}
+
+function menu(s, page, previousBest) {
+  if (page === 'controls') return heading('Controls') + controls + back
+  if (page === 'settings') return heading('Settings')
+    + button('mute', 'Sound', '<output></output>')
+    + `<label class="af-item af-slider">Sensitivity
+        <input aria-label="Mouse sensitivity" type="range" min="0.2" max="2.5" step="0.05"/>
+        <output></output></label>`
+    + (document.fullscreenEnabled ? button('fullscreen', 'Fullscreen', '<output></output>') : '')
+    + back
+  if (page === 'quit') return heading('End run?')
+    + '<p>Your current run will end.</p>' + button('back', 'Cancel') + button('menu', 'Main menu')
+  const options = button('controls', 'Controls') + button('settings', 'Settings')
+  if (s.mode === 'paused') return heading('Paused') + summary(s)
+    + button('resume', 'Resume') + options + button('quit', 'Main menu')
+  if (s.mode === 'dead') return label('Hollow Creek') + heading('Overrun') + summary(s)
+    + records(s, s.score > previousBest) + button('retry', 'Try again') + button('menu', 'Main menu')
+  return label('Hollow Creek') + heading(`<img src="${import.meta.env.BASE_URL}interface/afterfall.svg" alt="Afterfall"/>`)
+    + '<div class="af-tagline">Endless survival</div>'
+    + button('start', 'Start run') + options
+    + (s.bestWave || s.bestScore ? records(s) : '')
+}
+
+const text = (el, value) => {
+  if (el.textContent !== String(value)) el.textContent = value
+}
+const show = (el, visible) => {
+  if (el.hidden === Boolean(visible)) el.hidden = !visible
+}
+
+export function createInterface(ctx) {
+  const {state} = ctx
+  const root = document.createElement('div')
+  root.className = 'af-root'
+  root.innerHTML = persistent
+  document.body.append(root)
+  const get = name => root.querySelector('.af-' + name)
+  const screen = get('screen'), panel = get('panel'), hud = get('hud'), grab = get('grab')
+  const ui = Object.fromEntries([...hud.querySelectorAll('[class]')].map(el => [el.className.slice(3), el]))
+  const key = ui.prompt.querySelector('kbd'), prompt = ui.prompt.querySelector('span')
+  const slot = ui.weapon.querySelector('kbd'), weapon = ui.weapon.querySelector('span')
+  const healthBar = ui.bar.firstElementChild, waveBar = ui.progress.firstElementChild
+  let mode, page, active, hudEnabled = true, lastPrompt, lastScore, dragHint = true
+  let hitTime = 0, hurtTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
+
+  function select(el, sound = true) {
+    const row = el?.closest('.af-item')
+    if (!row || row === active) return
+    active?.classList.remove('selected')
+    active = row
+    row.classList.add('selected')
+    if (sound) ctx.emit('ui')
+  }
+
+  function settings() {
+    if (page !== 'settings') return
+    const input = panel.querySelector('input')
+    input.value = state.sensitivity
+    text(panel.querySelector('.af-slider output'), Number(input.value).toFixed(2))
+    const sound = panel.querySelector('[data-action="mute"]')
+    text(sound.querySelector('output'), state.muted ? 'Off' : 'On')
+    const full = panel.querySelector('[data-action="fullscreen"] output')
+    if (full) text(full, document.fullscreenElement ? 'On' : 'Off')
+  }
+
+  function open(next = '') {
+    const previous = page
+    page = next
+    panel.dataset.page = page
+    panel.innerHTML = menu(state, page, previousBest)
+    show(get('footer'), !page && state.mode === 'menu')
+    settings()
+    const returning = !next && previous && panel.querySelector(`[data-action="${previous}"]`)
+    const first = returning || panel.querySelector('button')
+    select(first, false)
+    first?.focus({preventScroll:true})
+    screen.scrollTop = 0
+  }
+
+  function syncMode() {
+    if (mode === state.mode) return
+    mode = state.mode
+    root.dataset.mode = mode
+    show(screen, mode !== 'playing' && mode !== 'loading')
+    show(hud, mode === 'playing' && hudEnabled)
+    show(grab, mode === 'playing' && state.grabbed)
+    const loading = document.querySelector('#loading')
+    if (loading) loading.hidden = mode !== 'loading'
+    page = ''
+    if (!screen.hidden) open()
+  }
+
+  function command(action) {
+    if (['settings','controls','back','quit'].includes(action)) {
+      ctx.emit('ui', {confirm:true})
+      open(action === 'back' ? '' : action)
+    } else if (action === 'fullscreen') {
+      const toggle = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+      toggle.catch(() => {
+        const label = panel.querySelector('[data-action="fullscreen"] output')
+        if (label) text(label, 'Unavailable')
+      })
+    } else {
+      ctx.action(action)
+      syncMode()
+      settings()
+    }
+  }
+
+  panel.addEventListener('focusin', e => select(e.target))
+  panel.addEventListener('pointermove', e => select(e.target))
+  panel.addEventListener('input', e => {
+    ctx.action('sensitivity', e.target.valueAsNumber)
+    settings()
+  })
+  panel.addEventListener('click', e => {
+    const button = e.target.closest('button')
+    if (button) command(button.dataset.action)
+  })
+  function keydown(e) {
+    if (e.metaKey || e.altKey || e.ctrlKey) return
+    if (state.mode === 'playing' && e.code === 'KeyH') {
+      if (!e.repeat) hudEnabled = !hudEnabled
+      show(hud, hudEnabled)
+      e.preventDefault()
+      return
+    }
+    if (screen.hidden || e.defaultPrevented) return
+    const items = [...panel.querySelectorAll('button, input')]
+    const current = items.findIndex(el => el.closest('.af-item') === active)
+    if (e.code === 'Escape' && page) {
+      e.preventDefault()
+      if (!e.repeat) command('back')
+    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Tab') {
+      e.preventDefault()
+      const previous = e.code === 'ArrowUp' || (e.code === 'Tab' && e.shiftKey)
+      const item = items[(current + (previous ? -1 : 1) + items.length) % items.length]
+      select(item)
+      item.focus()
+    } else if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault()
+      if (!e.repeat && items[current]?.matches('button')) items[current].click()
+    }
+  }
+  addEventListener('keydown', keydown, true)
+  document.addEventListener('fullscreenchange', settings)
+
+  function event(name, data = {}) {
+    if (name === 'mode') syncMode()
+    if (name === 'start') {
+      previousBest = state.bestScore || 0
+      hitTime = hurtTime = kick = gainTime = 0
+    }
+    if (dragHint && ['grab','shot','hurt','swing','death','pause'].includes(name)) dragHint = false
+    if (name === 'mute') settings()
+    if (name === 'hurt') hurtTime = .56
+    if (name === 'hit' || name === 'kill') {
+      hitTime = name === 'kill' ? .25 : .14
+      ui.hit.classList.toggle('fatal', name === 'kill')
+    }
+    if (name === 'shot') kick = .16
+    if (name === 'score' && data.amount > 0) {
+      gain = (gainTime > 0 ? gain : 0) + data.amount
+      gainTime = .88
+      text(ui.gain, '+' + number.format(gain))
+    }
+  }
+
+  function counters(s) {
+    const seconds = Math.max(0, Math.ceil(s.waveDuration - s.waveTime))
+    text(ui.wave, 'Wave ' + two(s.wave))
+    text(ui.timer, clock(seconds))
+    const scale = `scaleX(${(1 - s.waveProgress).toFixed(3)})`
+    if (waveBar.style.transform !== scale) waveBar.style.transform = scale
+    ui.round.classList.toggle('urgent', seconds <= 5)
+    text(ui.hostiles, s.remaining + ' infected')
+    if (lastScore !== s.score) {
+      lastScore = s.score
+      text(ui.score, number.format(lastScore))
+    }
+    text(ui.kills, s.kills + (s.kills === 1 ? ' kill' : ' kills'))
+    show(ui.gain, gainTime > 0)
+  }
+
+  function notices(s) {
+    if (lastPrompt !== s.prompt) {
+      lastPrompt = s.prompt
+      const match = s.prompt.match(/^([A-Z]+)\s*·\s*(.+)$/)
+      show(key, match)
+      text(key, match?.[1] || '')
+      text(prompt, match?.[2] || s.prompt)
+    }
+    show(ui.prompt, !s.grabbed && s.prompt)
+    const incoming = s.waveTime < 2.6 && !s.message && !s.grabbed
+    show(ui.incoming, incoming)
+    if (incoming) {
+      text(ui.incoming.firstElementChild, s.wave === 1 ? 'Hollow Creek' : 'More infected')
+      text(ui.incoming.lastElementChild, 'Wave ' + two(s.wave))
+    }
+    // Some embedded browsers deny pointer lock. Explain the drag fallback once.
+    if (s.time >= 5.6 || document.pointerLockElement) dragHint = false
+    const drag = dragHint && s.time > 2.6 && !s.prompt
+    text(ui.message, s.grabbed ? '' : s.message || (drag ? 'Drag to look · Click to attack' : ''))
+  }
+
+  function update(dt) {
+    syncMode()
+    if (mode !== 'playing') return
+    hitTime = Math.max(0, hitTime - dt)
+    hurtTime = Math.max(0, hurtTime - dt)
+    kick = Math.max(0, kick - dt)
+    gainTime = Math.max(0, gainTime - dt)
+    const s = state
+    // The escape control is essential even when the player has hidden their HUD.
+    show(grab, s.grabbed)
+    if (!hudEnabled) return
+    counters(s)
+    notices(s)
+    show(ui.hit, hitTime > 0 && !s.grabbed)
+    show(ui.reticle, !s.grabbed)
+    const spread = s.aiming ? 0 : 6 + (s.running ? 5 : s.moving ? 2 : 0) + Math.round(kick * 54)
+    const offset = spread + 'px'
+    if (ui.reticle.style.getPropertyValue('--spread') !== offset) {
+      ui.reticle.style.setProperty('--spread', offset)
+      ui.reticle.classList.toggle('aiming', s.aiming)
+    }
+    const health = Math.max(0, Math.ceil(s.health))
+    if (ui.hp.textContent !== String(health)) {
+      text(ui.hp, health)
+      ui.hp.setAttribute('aria-valuenow', health)
+      healthBar.style.transform = `scaleX(${health / 100})`
+      ui.vitals.classList.toggle('critical', health <= 30)
+    }
+    show(ui.torch, s.flashlight)
+    show(ui.low, s.crouching)
+    const knife = s.weapon === 'knife'
+    if (ui.inventory.dataset.weapon !== s.weapon) {
+      ui.inventory.dataset.weapon = s.weapon
+      text(slot, weapons.indexOf(s.weapon) + 1)
+      text(weapon, equipment[s.weapon].label)
+    }
+    show(ui.ammo, !knife)
+    text(ui.loaded, s.ammo)
+    text(ui.reserve, s.reserve)
+    text(ui.reload, s.reloading && !s.grabbed ? 'Reloading' : '')
+    ui.ammo.classList.toggle('empty', !s.ammo)
+    const opacity = Math.min(1, hurtTime * 2.4 + Math.max(0, 30 - health) / 80).toFixed(2)
+    if (ui.injury.style.opacity !== opacity) ui.injury.style.opacity = opacity
+  }
+
+  syncMode()
+  return {
+    update, event,
+    dispose() {
+      removeEventListener('keydown', keydown, true)
+      document.removeEventListener('fullscreenchange', settings)
+      root.remove()
+    }
+  }
+}

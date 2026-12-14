@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 451 100" fill="#eee9d7" fill-rule="evenodd">
+  <title>Afterfall</title>
+  <defs>
+    <filter id="wear" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".57 .38" numOctaves="3" seed="19"/>
+      <feColorMatrix values="6 0 0 0 -1.3   6 0 0 0 -1.3   6 0 0 0 -1.3   0 0 0 0 1"/>
+    </filter>
+    <mask id="paint">
+      <path filter="url(#wear)" fill="white" d="M0 0H451V100H0Z"/>
+      <path fill="black" d="M217 101L269 0H276L219 101ZM45 48l121-3-31 1.5ZM302 82l140-5-83 4Z"/>
+    </mask>
+    <path id="a" d="M0 100L13 0H40L53 100H34L32 80H20L18 100ZM21.7 64H30.5L26 19Z"/>
+    <path id="f" d="M0 0H42V17H19V41H38V58H19V100H0Z"/>
+    <path id="l" d="M0 0H19V83H42V100H0Z"/>
+  </defs>
+  <g mask="url(#paint)">
+    <use href="#a"/>
+    <use href="#f" x="59"/>
+    <path d="M106 0H154V17H140V100H121V17H106Z"/>
+    <path d="M160 0H202V17H179V40H199V56H179V83H202V100H160Z"/>
+    <path d="M209 0H244L255 11V47L247 55L259 100H239L230 60H228V100H209ZM228 17V44H234L236 42V19L234 17Z"/>
+    <use href="#f" x="265"/>
+    <use href="#a" x="303"/>
+    <use href="#l" x="361"/>
+    <use href="#l" x="409"/>
+  </g>
+</svg>
