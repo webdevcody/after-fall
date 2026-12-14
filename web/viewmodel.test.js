@@ -168,14 +168,44 @@ test('grabbing cancels the pose, shows two hands and restores the selected item 
   assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
 })
 
-for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs joined throughout its action',t=>{
-  const {state,vm,camera,overlay}=fixture(t,id)
+// Projection can hide a sleeve passing through the foreground. A common
+// diagonal plane must separate the entire rear contour from the jacket,
+// even as both shapes overlap on screen during the exchange.
+function jacketClearance(model,arm){
+  const normal=new T.Vector3(1,-1.2,-.89).normalize()
+  const p=new T.Vector3(),matrix=new T.Matrix4()
+  let limit=-Infinity
+  for(const child of model.children){
+    const a=child.geometry.attributes.position
+    for(let i=0;i<a.count;i++)if(a.getZ(i)>=10){
+      limit=Math.max(limit,p.fromBufferAttribute(a,i).dot(normal))
+    }
+  }
+  assert.ok(Number.isFinite(limit))
+  return ()=>{
+    let gap=Infinity
+    arm.traverse(mesh=>{
+      if(!mesh.geometry)return
+      matrix.copy(model.matrixWorld).invert().multiply(mesh.matrixWorld)
+      const a=mesh.geometry.attributes.position
+      for(let i=0;i<a.count;i++){
+        const d=p.fromBufferAttribute(a,i).applyMatrix4(matrix).dot(normal)
+        gap=Math.min(gap,d-limit)
+      }
+    })
+    return gap
+  }
+}
+
+for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs joined and the jacket clear throughout its action',t=>{
+  const {state,vm,camera,overlay,model}=fixture(t,id)
   const object=name=>overlay.getObjectByName(name)
   const left=object('Cupped glove'),right=object('Fitted hand')
   const cuffs=[
     [left,new T.Vector3(...cradleWrist),object('Left sleeve')],
     [right,new T.Vector3(3,-.47,7.16),object('Right sleeve')]
   ]
+  const clearance=jacketClearance(model,cuffs[1][2])
   const rest=left.position.clone()
   const previous=rest.clone()
   const duration=equipment[id].reload
@@ -196,6 +226,7 @@ for(const id of ['ak','carbine','scatter'])test(id+' keeps both rendered cuffs j
     vm.update(duration/576)
     vm.render()
     assert.ok(left.visible&&right.visible&&!object('Support glove').visible&&!object('Grip hand').visible)
+    if(n%12===0)assert.ok(clearance()>0,'jacket overlaps rear contour at frame '+i)
     for(const [hand,point,sleeve] of cuffs){
       const wrist=hand.localToWorld(point.clone())
       const cuff=sleeve.getWorldPosition(new T.Vector3())

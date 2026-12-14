@@ -20,6 +20,18 @@ export function supportingPose(id,h,out={}){
   return out
 }
 
+// The jacket widens rapidly behind the fitted glove. A camera-fixed elbow
+// cuts through the prop when the foreground rotates for the exchange.
+// Keep the wrist fixed and bias the arm down and outward in prop space.
+// The original elbow direction still supplies a little independent motion.
+export function sleeveDirection(x,y,z,out={}){
+  const length=Math.hypot(x,y,z)||1
+  out.x=.54+.082*x/length
+  out.y=-.475+.089*y/length
+  out.z=1
+  return out
+}
+
 // Brief asymmetric dip on the pin, maintaining an open center for the face.
 // Blend the wrist pressure into the shove, which still uses the same cue.
 export function bracePose(age,push,reduced){

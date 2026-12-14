@@ -1,3 +1,5 @@
+import {draw as pistol} from './props/pistol.js'
+import {draw as deagle} from './props/deagle.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -536,75 +538,11 @@ export function stencil(parent,text,width,pos,rot,color='#debf82') {
 // Contrasting field finishes on solid, nonfunctional camera props.
 export function sidearm(m,broad=false) {
   const part = new Part(m)
-  const skin=broad?0xb6b9b6:0x424747
-  const bevel=broad?0x8c9292:0x343736
-  part.box('rubber',tint[1],[0,-.72,0],[3.39,11.95,5.31],.61,[-.12,0,0])
-  part.box('frame',tint[2],[0,4.19,-6.4],[3.91,2.54,20.12],.53,undefined,.29)
-  part.box('frame',0x373934,[0,4.15,-14.92],[3.45,2.56,4.16],.45,undefined,.22)
-  part.box('rubber',tint[0],[0,5.16,-6.69],[4.21,.62,20.76],.22)
-  part.box('frame',skin,[0,6.89,broad?-9.61:-6.68],[broad?5.06:4.39,broad?3.74:3.29,broad?28.16:21.8],
-    broad?.68:.32,undefined,.18)
-  if(broad){
-    part.box('steel',0xc6c8bd,[0,4.23,-10.78],[4.92,2.16,24.97],.56,undefined,.21)
-    part.box('steel',0xbcbab0,[0,8.18,-18.32],[3.72,1.45,10.74],.51,undefined,.23)
-    for(const side of [-1,1]){
-      part.box('frame',0x9e9e94,[side*2.3,6.66,-19.6],[.66,2.86,8.07],.31,[0,0,side*.16])
-      part.box('rubber',tint[1],[side*2.03,7.52,4.19],[1.02,.68,2.9],.23,[0,0,-side*.53])
-      part.box('steel',0x969b9b,[side*2.36,5.91,3.66],[.87,1.21,2.09],.29)
-    }
-  }
-  part.box('frame',bevel,[0,8.41,-7.82],[3.42,.59,17.15],.22,undefined,.14)
-  part.box('frame',0x373b3d,[0,6.83,-16.41],[4.54,3.38,2.65],.37,undefined,.32)
-  part.box('frame',tint[1],[0,5.99,-17.5],[4.21,3.96,1.16],.4,undefined,.16)
-  for (const side of [-1,1]) {
-    const X = side*(broad?2.54:2.2)
-    const face = [0,side*PI*.5,0]
-    part.box('rubber',tint[1],[X,6.79,-8.3],[.19,2.24,11.36],.085)
-    part.box('frame',skin,[X*1.033,6.78,-8.19],[.17,1.93,10.38],.077,undefined,.19)
-    for (let j=0; j<5; j++) {
-      part.box('rubber',tint[0],[X*1.07,6.75,-12.4+.62*j],[.11,1.22,.32],.052,[-.31,0,0])
-    }
-    for (let i=0; i<6; i++) {
-      part.box('frame',tint[1],[X,6.87,2.86-.77*i],[.37,2.43,.42],.17,[-.21,0,0],.14)
-    }
-    for (const z of [-15.72, -2.63, 2.45]) {
-      part.disc('rubber',tint[0],[X,4.36,z],.26,.28, [0,0,PI*.5])
-      part.disc('steel',ash,[X*1.059,4.36,z],.14,.077, [0,0,PI*.5],6)
-    }
-    part.box('frame',tint[1],[side*1.36,8.86,2.46],[1.15,1.14,2.15],.2,undefined,.12)
-    part.disc('trim',0xe4e8de,[side*1.36,8.98,3.56],.146,.098)
-    for (let i=0;i<2;i++) {
-      part.box('frame',bevel,[X*1.04,6.89,-15.36-i*.49],[.078,2.65,.27],0,[-.05,0,0])
-    }
-    part.box('frame',tint[1],[X*.97,4.55,-.45],[.51,.91,3.63],.23,undefined,.23)
-    part.box('frame',tint[3],[X*1.085,4.59,-.32],[.18,.53,2.48],.088,undefined,.2)
-    part.line('frame',tint[1],[[side*1.33,3.12,-6.53],[side*1.3,1.75,-6.39],[side*.66,.87,-4.51],[side*.55,.86,-2.84]],.38)
-  }
-  part.box('frame',tint[0],[0,8.62,2.18],[3.63,.53,2.36],.16)
-  part.box('frame',tint[0],[0,8.97,-15.23],[.74,1.02,1.89],.18)
+  const draw = broad ? deagle : pistol
+  draw(part,true)
+  for(const side of [-1,1])part.disc('trim',0xe4e8de,[side*1.36,8.98,3.56],.146,.098)
   part.box('trim',0xf0e5ce,[0,9.14,-14.3],[.34,.48,.085])
-  part.box('rubber',tint[0],[0,6.89,4.23],[3.63,2.67,.41],.2)
-  part.box('frame',bevel,[0,6.89,4.48],[3.14,2.24,.36],.14,undefined,.1)
-  for (let i=0;i<3;i++) {
-    part.box('rubber',tint[0],[0,6.25+i*.42,4.66],[1.82,.19,.14],.062)
-  }
-  part.box('frame',tint[1],[0,4.56,3.65],[3.54,.77,1.58],.34)
-  part.box('frame',skin,[0,8.75,-5.26],[2.55,.25,5.39],.11,undefined,.19)
-  part.box('frame',tint[1],[0,8.88,-5.26],[2.02,.16,4.68],.08)
-  for (let i=0;i<4;i++) part.box('steel',ash,[0,8.99,-3.74-i*.83],[1.7,.095,.28],.045)
-  // Rubbed corners and shallow stamped marks catch streetlights.
-  for(const side of [-1,1]){
-    part.box('steel',bevel,[side*1.85,6.94,4.59],[.28,2.38,.27],.083)
-    part.box('frame',skin,[side*1.85,7.68,4.75],[.29,.65,.062],.023)
-    part.disc('frame',0x151817,[side*1.82,6.56,4.75],.119,.084,undefined,8)
-    for(let i=0;i<4;i++){
-      part.box('steel',0x8c8778,[side*1.11,8.37,1.84-i*1.03],[.23,.24,.6],.04,[0,0,side*.26])
-    }
-  }
-  part.box('frame',bevel,[0,4.88,4.18],[2.8,.47,.13],.06)
-  const gun=part.build()
-  stencil(gun,broad?'23674':'17954',4.39,[broad?-2.74:-2.38,6.95,-6.39],[0,-PI*.5,0],broad?'#282b2b':'#c2c3b3')
-  return gun
+  return part.build()
 }
 
 // Contoured blade with a separate brushed bevel and exposed silver edge.

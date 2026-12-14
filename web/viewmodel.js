@@ -2,7 +2,7 @@ import * as T from 'three'
 import { inventoryMaterials, glove, cradleGlove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
 import { exchange, reloadCues } from '../shared/reload-motion.js'
 import { arenaModel, insertModel } from '../shared/models/arena-models.js'
-import { bracePose, supportingPose, cradleWrist } from '../shared/hold-motion.js'
+import { bracePose, supportingPose, cradleWrist, sleeveDirection } from '../shared/hold-motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
@@ -246,13 +246,18 @@ function lights(ctx,scene,rig) {
 
 // Animate the hand independently of the shoulder, then orient each sleeve
 // back toward an off-screen elbow so the cuffs stay on the wrist.
-function followWrist(arm,hand,elbow,rig,reach=55) {
+function followWrist(arm,hand,elbow,rig,reach=55,fit) {
   hand.updateMatrix()
   const p=arm.position
   if(hand.userData.wrist)p.fromArray(hand.userData.wrist)
   else p.set(3,-.47,7.16)
   p.applyMatrix4(hand.matrix)
   if (rig) p.applyMatrix4(rig.matrix)
+  if(fit){
+    const d=fit.delta.copy(elbow).sub(p).applyQuaternion(fit.undo.copy(rig.quaternion).invert())
+    sleeveDirection(d.x,d.y,d.z,d)
+    elbow=d.multiplyScalar(38).applyQuaternion(rig.quaternion).add(p)
+  }
   arm.quaternion.setFromRotationMatrix(wristMatrix.lookAt(elbow,p,up))
   arm.scale.z=Math.max(1,p.distanceTo(elbow)/reach)
 }
@@ -300,6 +305,7 @@ export function createViewmodel(ctx) {
   free.name='Counterbalance hand'
   const actionPose={right:[],left:[]}
   const leadElbow=new T.Vector3(),trailElbow=new T.Vector3()
+  const fittedArm={delta:new T.Vector3(),undo:new T.Quaternion()}
   state.swingSway=state.swingDrive=state.swingImpact=0
   const needle=surveyDial(m,forearmL)
   const elbowR = new T.Vector3(24,-29,4), elbowL = new T.Vector3(-25,-31,4)
@@ -609,7 +615,7 @@ export function createViewmodel(ctx) {
       if(heavy)followWrist(forearmL,support,trailElbow,rig,41)
       else followWrist(forearmL,free,trailElbow,null,41)
     }else{
-      followWrist(forearmR,extra?fitted:right,elbowR,rig)
+      followWrist(forearmR,extra?fitted:right,elbowR,rig,55,extra&&fittedArm)
       followWrist(forearmL,extra?cradle:support,elbowL,rig)
     }
   }

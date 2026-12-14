@@ -220,7 +220,10 @@ export function hands(game,eye,dt){
   const depth=frame.cradle?.50-.31*tuck:id==='sword'?.39-.14*fold:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
-  const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/cameraSlope))
+  // The foreground responds before the buffered scene FOV catches up.
+  // Hold the long silhouettes outside the near plane during that interval.
+  const minimum=frame.cradle?.71+.125*s.pose.aim:.67
+  const lens=Math.max(minimum,Math.min(1.18,Math.tan(fov*radians/2)/cameraSlope))
   place(held,frame,lens)
   showInserts(frame,lens)
   pieces.free.handfree=!!frame.free

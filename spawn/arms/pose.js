@@ -1,5 +1,5 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
-import {bracePose,supportingPose,cradleWrist,cupped} from '../../shared/hold-motion.js'
+import {bracePose,supportingPose,cradleWrist,cupped,sleeveDirection} from '../../shared/hold-motion.js'
 import {exchange,insertBits} from '../../shared/reload-motion.js'
 import {meleePose,swordTime} from '../../shared/knife-motion.js'
 
@@ -81,7 +81,14 @@ function supportHand(result,poses,center,rotation,id,handPose){
   const wrist=long?localPoint(hand,grip,cradleWrist[0]*.01,cradleWrist[1]*.01,cradleWrist[2]*.01):
     localPoint(hand,grip,-.03,-.0047,.0716)
   result.left=sleeve('left',poses,result.focus,wrist,[long?-.34:-.25,-.31,.04])
-  result.right=sleeve('right',poses,result.focus,localPoint(center,rotation,.03,-.0736,.0716),[.24,-.29,.04])
+  const right=localPoint(center,rotation,.03,-.0736,.0716)
+  let elbow=[.24,-.29,.04]
+  if(long){
+    const v=localPoint([0,0,0],inverse(rotation),elbow[0]-right[0],elbow[1]-right[1],elbow[2]-right[2])
+    const d=sleeveDirection(v[0],v[1],v[2])
+    elbow=localPoint(right,rotation,d.x*.38,d.y*.38,d.z*.38)
+  }
+  result.right=sleeve('right',poses,result.focus,right,elbow)
 }
 
 // The projection of the long axis lies on the same radial line as the

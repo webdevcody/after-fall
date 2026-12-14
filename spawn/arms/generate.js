@@ -216,7 +216,8 @@ export async function exportArms(){
         await save('free',bake(open))
       }
       left.visible=right.visible=true
-      await save(id+'-world',bake(createPickupModel(id)))
+      const display=createPickupModel(id)
+      await save(id+'-world',bake(isMelee(id)?display:enamel(display)))
     }
     state.grabbed=true
     vm.event('grab')

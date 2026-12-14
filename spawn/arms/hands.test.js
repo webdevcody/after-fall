@@ -101,6 +101,58 @@ for(const id of ['ak','carbine','scatter'])test('baked '+id+' stays vertical at 
   clear()
 })
 
+test('baked long silhouettes stay off the jacket and clear the near plane during buffered zoom',async()=>{
+  const {actors,state,eye,step,clear}=await fixture()
+  const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url)))
+  const sleeve=verticesOf('right')
+  const normal=new Vector3(1,-1.2,-.89).normalize(),v=new Vector3()
+  for(const id of ['ak','carbine','scatter']){
+    state.weapon=id
+    const base=poses[id]
+    const origin=new Vector3(base.x,base.y,-base.depth).sub(new Vector3(...base.pivot))
+    const undo=new Quaternion(...base.orientation).invert()
+    const local=p=>p.add(origin).applyQuaternion(undo)
+    // Match the diagonal separating plane in the Three.js camera test.
+    // Baked geometry includes the fitted hand, so use only the rear contour.
+    let limit=-Infinity
+    const rear=verticesOf(id).filter(point=>{
+      local(v.copy(point))
+      if(v.z<.1)return false
+      limit=Math.max(limit,v.dot(normal))
+      return true
+    })
+    assert.ok(rear.length>0)
+    let clearance=Infinity,nearest=Infinity
+    for(const lag of [.04,.085]){
+      for(let i=-24;i<48;i++){
+        state.aiming=i>=0
+        // The local pose reacts now. The scene camera receives its delayed
+        // 82 to 56 degree blend after the host interpolation interval.
+        const elapsed=Math.max(0,(i+1)/60-lag)
+        eye.camera=(56+26*Math.exp(-14*elapsed))*Math.PI/180
+        step()
+        if(i<0)continue
+        const held=[...actors].find(a=>a['hand'+id])
+        const arm=[...actors].find(a=>a.handright)
+        const matrix=modelMatrix(held),slope=Math.tan(eye.camera/2)
+        for(const point of rear){
+          v.copy(point).applyMatrix4(matrix)
+          const h=-v.z*slope
+          if(Math.abs(v.x)<h*2.4&&Math.abs(v.y)<h)nearest=Math.min(nearest,-v.z)
+        }
+        const relative=matrix.invert().multiply(modelMatrix(arm))
+        for(const point of sleeve){
+          local(v.copy(point).applyMatrix4(relative))
+          clearance=Math.min(clearance,normal.dot(v)-limit)
+        }
+      }
+    }
+    assert.ok(clearance>0&&Number.isFinite(clearance),id+' jacket clearance '+clearance)
+    assert.ok(nearest>.05&&Number.isFinite(nearest),id+' buffered near depth '+nearest)
+  }
+  clear()
+})
+
 test('long foreground silhouettes clear both the camera near plane and east arch wall',async()=>{
   const {actors,state,eye,step,camera,clear}=await fixture()
   const vertex=new Vector3()
