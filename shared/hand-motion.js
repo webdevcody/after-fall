@@ -27,18 +27,23 @@ export function handMotion({camera,state,survivors}){
   const sensed=typeof survivors?.visibleThreat==='function'
   const out={low:sensed?1:0,roll:0,x:0,y:0,z:0,alert:0,activity:0}
   let yaw=camera.rotation.y,pitch=camera.rotation.x
-  let hold=0,check=0,foot=1,alert=0,exertion=0,breath=0,lateral=0
+  let quick=0,hold=0,check=0,alert=0,exertion=0,breath=0
   state.exertion=state.breathPhase=0
   lift.snap(sensed?0:1)
   lower.snap(sensed?0:1)
   function event(name,data={}){
     switch(name){
       case 'shot':
+        // React on the input frame without teleporting from offscreen.
+        // Only faster while the hand is still coming out of low carry.
+        hold=2.3
+        quick=.105
+        break
       case 'swing':
         hold=2.3
         // Keep the actual relaxed height as the start of the longer arc.
         // Its anticipation brings the hand fully into view before contact.
-        if(name==='swing'&&state.weapon==='sword')break
+        if(state.weapon==='sword')break
         lift.snap(1)
         lower.snap(1)
         break
@@ -51,10 +56,7 @@ export function handMotion({camera,state,survivors}){
         alert=1
         break
       case 'step':
-        foot*=-1
-        const weight=data.running?1.45:data.crouching?.58:1
-        step.kick(-22*weight)
-        turn.kick(foot*10*weight)
+        step.kick(data.running?-7.8:data.crouching?-2.7:-5.4)
         break
       case 'jump': step.kick(-39);break
       case 'land': step.kick(-28);break
@@ -81,17 +83,19 @@ export function handMotion({camera,state,survivors}){
     const raised=!sensed||hold>0||state.aiming||state.reloading||state.grabbed
     let ready
     if(raised){
-      ready=lift.move(1,dt)
+      ready=lift.move(1,dt+1.06*Math.min(dt,quick))
+      quick=Math.max(0,quick-dt)
       lower.snap(ready)
     }else{
       ready=lower.move(0,dt)
       lift.snap(ready)
     }
     const dyaw=camera.rotation.y-yaw
-    const dpitch=camera.rotation.x-pitch
+    const viewing=camera.rotation.x-(state.shotLift||0)
+    const dpitch=viewing-pitch
     yaw=camera.rotation.y
-    pitch=camera.rotation.x
-    const horizontal=turn.move(clamp(1.62*atan2(sin(dyaw),cos(dyaw))/dt,-8.8,8.8),dt)
+    pitch=viewing
+    const horizontal=turn.move(clamp(1.34*atan2(sin(dyaw),cos(dyaw))/dt,-6.6,6.6),dt)
     const vertical=tilt.move(clamp(-1.36*dpitch/dt,-5.6,5.6),dt)
     const impact=step.move(0,dt)
     // Asymmetric breathing, with a slow exhale after a sprint. Audio shares
@@ -103,13 +107,15 @@ export function handMotion({camera,state,survivors}){
     state.exertion=exertion
     state.breathPhase=breath
     const rise=-cos(breath)+.12*sin(2*breath-.46)
-    const heave=rise*(.24+.49*exertion)
-    lateral=damp(lateral,foot*(moving?.37:0),8,dt)
+    const heave=rise*(.16+.29*exertion)
+    const phase=state.stridePhase||0,pace=state.strideWeight||0
+    const lateral=.34*pace*sin(phase-.85)
+    const carry=pace*cos(2*phase-1.58)
     out.low=clamp(1-ready,0,1)
-    out.roll=calm*(.016*horizontal-.49*(state.roll||0)+.017*lateral+.007*rise)
-    out.x=calm*(horizontal+.18*sin(breath-.65)+lateral)
-    out.y=calm*(vertical+impact+heave)+(state.shoulderRise||0)
-    out.z=calm*(.37*impact-.32*heave+.37*Math.abs(horizontal))
+    out.roll=calm*(.012*horizontal-.4*(state.roll||0)+.013*lateral+.004*rise)
+    out.x=calm*(horizontal+.081*sin(breath-.65)+lateral)
+    out.y=calm*(vertical+impact+heave+.51*carry)+(state.shoulderRise||0)
+    out.z=calm*(.32*impact-.31*heave+.33*Math.abs(horizontal)+.26*carry)
     out.alert=alert
     out.activity=calm
     return out

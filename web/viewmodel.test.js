@@ -82,7 +82,7 @@ function fixture(t,weapon='pistol',survivors) {
     assert.ok(miss<.001,'projected line missed by '+miss+' pixels')
     return Math.max(pixels(marker,width,height).length(),pixels(secondary,width,height).length())
   }
-  return {state,camera,eye,frame,vm,overlay,model}
+  return {state,camera,eye,frame,vm,overlay,model,marker}
 }
 
 for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects toward screen center through motion and zoom',t=>{
@@ -297,7 +297,12 @@ test('body-mounted hands stay low until a visible threat, input or recent attack
   assert.ok(state.fpvRaised<.01)
   vm.event('shot',{weapon:'scatter'})
   tick(1)
-  assert.equal(state.fpvRaised,1,'first attack is immediate')
+  assert.ok(state.fpvRaised>.12&&state.fpvRaised<.38,'respond immediately without teleporting')
+  const first=state.fpvRaised
+  vm.update(1/60)
+  assert.ok(state.fpvRaised>first&&state.fpvRaised<.8)
+  for(let i=0;i<4;i++)vm.update(1/60)
+  assert.ok(state.fpvRaised>.98)
   vm.update(.4)
   tick(180)
   state.aiming=true
@@ -510,4 +515,33 @@ test('the sword rises smoothly from exploration, clears during a pin and release
   assert.ok(previous.distanceTo(model.parent.position)<8,'outgoing hand snapped to rest')
   tick(26)
   assert.ok(!model.visible&&overlay.getObjectByName('First-person knife').visible)
+})
+
+for(const id of ['pistol','deagle','ak','carbine','scatter'])test(id+' lifts then settles vertically in the rendered focus view',t=>{
+  const {state,eye,vm,model,marker}=fixture(t,id)
+  state.aiming=true
+  const sample=dt=>{
+    vm.update(dt)
+    vm.render()
+    return marker.clone().applyMatrix4(model.matrixWorld).project(eye).multiplyScalar(360)
+  }
+  for(let i=0;i<50;i++)sample(1/60)
+  for(const fps of [30,60,120]){
+    let previous
+    for(const reduced of [false,true]){
+      state.reducedMotion=reduced
+      vm.event('shot',{weapon:id})
+      const dt=1/fps,start=sample(dt)
+      let top=0
+      for(let i=1;i<=Math.ceil(equipment[id].cadence*fps);i++){
+        const p=sample(dt)
+        assert.ok(Math.abs(p.x)<.001,'pulse drifted across center')
+        top=Math.max(top,p.y)
+        if(i*dt>=equipment[id].cadence)assert.ok(Math.abs(p.y-start.y)<.001)
+      }
+      if(reduced)assert.ok(top<previous*.36)
+      else assert.ok(top>15&&top<55,id+' peak '+top)
+      previous=top
+    }
+  }
 })

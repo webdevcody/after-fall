@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {carriage,collapse,focusPitch,cameraEye} from './motion.js'
 import {handMotion} from './hand-motion.js'
+import {shotPose} from './hold-motion.js'
+import {equipment,playerState,playerActions} from './campaign.js'
 
 const runner=()=>({speed:5.1,running:true,grounded:true,exertion:1,breathPhase:1})
 
@@ -137,6 +139,69 @@ test('pin camera settles at face level and returns to the selected posture at di
       assert.ok(Math.abs(eye-.60)<.002)
       for(let i=0;i<fps;i++)eye=cameraEye(eye,{pinned:false,crouching},1/fps)
       assert.ok(Math.abs(eye-origin)<.001)
+    }
+  }
+})
+
+test('a planted stride keeps a quiet horizon at speed and stops with actual travel',()=>{
+  for(const fps of [15,30,60,144]){
+    const rig=carriage(),s={...runner(),moving:true}
+    const roll=[],eye=[]
+    for(let i=0;i<fps*3;i++){
+      const shift=rig.update(s,1/fps,0,0)
+      if(i<fps)continue
+      roll.push(s.roll)
+      eye.push(shift.height)
+    }
+    const span=values=>Math.max(...values)-Math.min(...values)
+    assert.ok(span(roll)>.006&&span(roll)<.013)
+    assert.ok(span(eye)>.02&&span(eye)<.034)
+    const phase=s.stridePhase
+    s.moving=false
+    for(let i=0;i<fps;i++)rig.update(s,1/fps,0,0)
+    assert.equal(s.stridePhase,phase)
+    assert.ok(s.strideWeight<.0001&&Math.abs(s.roll)<.0001)
+    Object.assign(s,{moving:true,grabbed:true,pinned:true})
+    rig.update(s,1/fps,0,1)
+    assert.equal(s.stridePhase,phase)
+  }
+})
+
+test('rapid actions recover before the next center sample at every refresh rate',()=>{
+  for(const weapon of ['pistol','deagle','ak','carbine','scatter']){
+    for(const fps of [15,30,60,144])for(const aim of [false,true]){
+      const s={...playerState(),weapon,aiming:aim}
+      s.inventory[weapon]={...equipment[weapon],ammo:6}
+      const rig=carriage(),dt=1/fps
+      let events=0,at=-1,offset,peak=0,lift=0
+      const actions=playerActions({
+        state:s,input:{pressed:new Set(),fire:true,aim},
+        emit(name){if(name==='shot'){at=s.time;rig.event(name)}},
+        survivors:{attack(){
+          events++
+          assert.equal(offset.pitch,0)
+          assert.equal(s.shotLift,0)
+        }}
+      })
+      for(let i=0;i<fps;i++)rig.update(s,dt,0,0)
+      for(let i=0;i<fps*5&&events<5;i++){
+        s.time+=dt
+        offset=rig.update(s,dt,0,0)
+        assert.equal(s.roll,0)
+        const age=s.time-at
+        const pose=shotPose(weapon,age,+aim,false)
+        const quiet=shotPose(weapon,age,+aim,true)
+        assert.ok(Math.abs(quiet.pitch)<=.29*Math.abs(pose.pitch))
+        if(age>=equipment[weapon].cadence)assert.deepEqual(pose,{pitch:0,y:0,z:0})
+        peak=Math.max(peak,pose.pitch)
+        lift=Math.max(lift,s.shotLift)
+        actions.update(dt)
+      }
+      assert.equal(events,5)
+      assert.ok(peak>.015&&peak<.42&&lift>.0005&&lift<.022,weapon+' at '+fps)
+      s.reducedMotion=true
+      assert.equal(rig.update(s,dt,0,0).pitch,0)
+      assert.equal(s.shotLift,0)
     }
   }
 })

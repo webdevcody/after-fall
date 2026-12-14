@@ -1,5 +1,5 @@
 import {equipment,isMelee,swapDuration} from '../run.js'
-import {bracePose,supportingPose,cradleWrist,cupped,sleeveDirection} from '../../shared/hold-motion.js'
+import {bracePose,supportingPose,cradleWrist,cupped,sleeveDirection,shotPose} from '../../shared/hold-motion.js'
 import {exchange,insertBits} from '../../shared/reload-motion.js'
 import {meleePose,swordTime} from '../../shared/knife-motion.js'
 
@@ -117,14 +117,12 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   const inertia=s.inertia||{x:0,y:0,z:0,roll:0,activity:1,alert:0,low:0}
   const tight=s.aiming&&!s.running&&!s.reloading&&!guard&&!melee
   const aim=motion('aim',tight?1:0,tight?22:16)
-  const run=motion('run',s.running&&s.moving?1:0,12)
-  const move=motion('move',s.moving&&s.grounded!==false?1:0,10)
-  const duck=motion('duck',s.crouching?1:0,11)
-  const phase=last.phase=(last.phase||0)+dt*(5.9+3.42*run-1.71*duck)*move
+  const shot=(s.shotAt??-100)<(s.weaponAt??-100)?1:t-(s.shotAt??-100)
+  const active=!melee&&(s.reloading||shot<.22)
+  const run=motion('run',s.running&&s.moving&&!active?1:0,12)
   const sway=1-aim
-  const weight=move*(.0047+.0103*run-.0013*duck)*inertia.activity
-  const dx=(sin(phase)*weight+inertia.x*.01)*sway
-  const dy=(cos(phase*2)*weight*.64+inertia.y*.01)*sway
+  const dx=inertia.x*.01*sway
+  const dy=inertia.y*.01*sway
   const low=inertia.low*sway
   s.fpvRaised=1-low
   s.swingSway=s.swingDrive=s.swingImpact=0
@@ -221,21 +219,22 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   const restRoll=short?-.074:0
   const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
     mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
-  const shot=(s.shotAt??-100)<(s.weaponAt??-100)?1:t-(s.shotAt??-100)
-  const age=Math.max(0,shot)*(wide?.64:broad?.78:wood?1.66:short?1:2.12)
-  const kick=sin(age*22)*exp(-age*14)*(1-ease(age,.11,.23))*(wide?2.74:broad?2.99:wood?1.43:short?2.27:1)
+  const recoil=shotPose(id,shot,aim,s.reducedMotion,last.recoil??={})
   const u=s.reloading?unit((t-(s.reloadAt??-100))/(s.reloadDuration||1.65)):0
   const swapPose=exchange(id,u,last.exchange??={})
   const a=swapPose.body
   target[0]+=a.x*.01
-  target[1]+=a.y*.01-.73*drop
-  target[2]+=.042*kick+a.z*.01
-  const action=turn(a.yaw,a.pitch+(short?.2:.14)*kick-.36*drop,a.roll)
+  target[1]+=(a.y+recoil.y)*.01-.73*drop
+  target[2]+=(a.z+recoil.z)*.01
+  const action=turn(a.yaw,a.pitch+recoil.pitch-.36*drop,a.roll)
   const rotation=product(action,orientation)
   const result=attach(id,base,anchor,target,product(rotation,inverse(base.orientation)))
   // Make room for both broad shapes during the middle of the action
   // even when lowered at a wall. The return remains below the near plane.
-  result.tuckDepth=wide?.22-.012*(ease(u,.19,.38)-ease(u,.48,.65)):.237
+  // Keep the compact model's support sleeve inside the native camera
+  // frustum as it crosses the lower left edge during an exchange.
+  if(short)result.compactDepth=.53+.19*(ease(u,.04,.16)-ease(u,.87,.97))
+  result.tuckDepth=short?.22:wide?.22-.012*(ease(u,.19,.38)-ease(u,.48,.65)):.237
   supportHand(result,poses,target,rotation,id,swapPose.hand)
   insert(result,poses,target,rotation,id,swapPose.old,alternate)
   insert(result,poses,target,rotation,id,swapPose.fresh,!alternate)

@@ -101,3 +101,29 @@ test('a pin or ordinary grab consumes one fresh Space press without jumping', t 
     assert.equal(events.at(-1), 'jump')
   }
 })
+
+test('mouse travel during a camera pulse preserves manual pitch and yaw at both limits',t=>{
+  const browser=mockBrowser(t),canvas=new EventTarget(),camera=new PerspectiveCamera()
+  const state={mode:'playing',weapon:'scatter',sensitivity:1}
+  const control=controls({state,camera,input:{keys:new Set(),pressed:new Set()},
+    renderer:{domElement:canvas},level:{height:()=>0},move(){},emit(){}})
+  document.pointerLockElement=canvas
+  const mouse=(movementX,movementY)=>browser.dispatchEvent(Object.assign(
+    new Event('mousemove'),{movementX,movementY}))
+  for(const pitch of [-1.48,0,1.48]){
+    control.spawn([0,0,.34],pitch)
+    control.event('shot')
+    control.update(1/60)
+    assert.ok(camera.rotation.x>pitch)
+    mouse(14,0)
+    mouse(-8,Math.sign(pitch)*8)
+    for(let i=0;i<20;i++)control.update(1/60)
+    assert.ok(Math.abs(camera.rotation.y-(.34-6*.00215))<1e-8)
+    assert.ok(Math.abs(camera.rotation.x-(pitch-Math.sign(pitch)*8*.00215))<1e-8)
+    control.event('shot')
+    control.update(1/60)
+    control.spawn([0,0,.34],pitch)
+    control.update(1/60)
+    assert.equal(camera.rotation.x,pitch)
+  }
+})

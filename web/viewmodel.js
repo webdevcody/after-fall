@@ -2,7 +2,7 @@ import * as T from 'three'
 import { inventoryMaterials, glove, cradleGlove, sleeve, sidearm, blade, surveyDial, seededRandom } from '../shared/models/firstperson-models.js'
 import { exchange, reloadCues } from '../shared/reload-motion.js'
 import { arenaModel, insertModel } from '../shared/models/arena-models.js'
-import { bracePose, supportingPose, cradleWrist, sleeveDirection } from '../shared/hold-motion.js'
+import { bracePose, supportingPose, cradleWrist, sleeveDirection, shotPose } from '../shared/hold-motion.js'
 import { handMotion } from '../shared/hand-motion.js'
 import { heavyModel } from '../shared/models/rescue-kit.js'
 import { equipment, isMelee, swapDuration } from '../shared/campaign.js'
@@ -333,8 +333,9 @@ export function createViewmodel(ctx) {
   bindLight?.(hands)
   const lighting = lights(ctx,scene,rig)
   const random = seededRandom(81)
-  let equip=state.weapon, holster=1, phase=0, sprint=0, moving=0, aim=0, duck=0
-  let kick=1, shotSign=1, stumble=1, landing=1, reload=1, reloadTime=1.65
+  const recoil={}
+  let equip=state.weapon, holster=1, sprint=0, aim=0
+  let kick=1, stumble=1, landing=1, reload=1, reloadTime=1.65
   let swing=1, swingTime=.62, combo=0, lastSlash=-10, actualTime=0, landed=false
   const swordClock={}
   let swordAge=0,swordStart=0
@@ -355,14 +356,10 @@ export function createViewmodel(ctx) {
         equip=data.weapon||state.weapon
         holster=1
         kick=-1
-        shotSign=(random()-.5)*2
         flash.material.rotation=random()*6.28
         break
       }
       case 'pickup': pickup=0;break
-      case 'empty':
-        kick=.14
-        break
       case 'reload':
         changing=data.weapon||state.weapon
         reload=-1
@@ -476,16 +473,11 @@ export function createViewmodel(ctx) {
     aim=damp(aim,tighten?1:0,tighten?22:16,dt)
     const active = swing<1 || reload<1 || kick<.22
     sprint=damp(sprint,state.running && state.moving && !active?1:0,12,dt)
-    duck=damp(duck,state.crouching?1:0,11,dt)
-    moving=damp(moving,state.moving && state.grounded?1:0,10,dt)
-    phase+=dt*(5.9+sprint*3.42-duck*1.71)*moving
-
     // Body-mounted framing: the equipment drifts down while exploring,
     // then tracks a visible threat. Keep the steady part of zoom still.
     const sway=1-aim
-    const bob=moving*(.47+1.03*sprint-.13*duck)*inertia.activity
-    const dx=(sin(phase)*bob+inertia.x)*sway
-    const dy=(cos(phase*2)*bob*.64+inertia.y)*sway
+    const dx=inertia.x*sway
+    const dy=inertia.y*sway
     const low=inertia.low*sway
     state.fpvRaised=1-low
     const collect=sin(PI*smoothstep(pickup,0,.43))*inertia.activity*sway
@@ -497,8 +489,7 @@ export function createViewmodel(ctx) {
     const hit=sin(stumble*17)*exp(-stumble*9)
     const dip=sin(landing*25)*exp(-landing*10)
     const air=state.grounded ? 0:1
-    const impulse=kick*(wide?.64:broad?.78:wood?1.66:quick?2.12:1)
-    const recoil=impulse<.23 ? sin(impulse*22)*exp(-impulse*14)*2.27*(1-smoothstep(impulse,.11,.23))*(wide?1.25:broad?1.32:wood?.63:quick?.41:1) : 0
+    shotPose(equip,kick,aim,state.reducedMotion,recoil)
     const flareZ=extra?.flareZ??(broad?-24.6:-20.5)
     const flare=1-smoothstep(kick,.016,quick?.054:.079)
     const flashStrength=melee||palms?0:flare*(wide?1.38:broad?1.23:quick?.74:1)*(state.reducedMotion?.43:1)
@@ -544,18 +535,15 @@ export function createViewmodel(ctx) {
       rig.rotation.order='YXZ'
       const restRoll=extra?0:-.074
       frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
-      rig.position.x+=recoil*shotSign*.66
       rig.position.y-=lower
-      rig.position.z+=recoil*(extra?5.12:3.1)
-      rig.rotation.set(rig.rotation.x+recoil*(extra?.17:.24)-drop*.58,
-        rig.rotation.y+recoil*.068*shotSign,rig.rotation.z+.11*drop,'YXZ')
-      // Rotate about the same visible pivot as the baked native pose.
-      // The insert, palm and glove share the full moving transform.
-      if(exchanging){
+      rig.rotation.set(rig.rotation.x-drop*.58,rig.rotation.y,rig.rotation.z+.11*drop,'YXZ')
+      // The animated pose, forearm contacts and separate painted inserts
+      // share one pivot on both renderers, from the flash to full rest.
+      if(exchanging||recoil.pitch||recoil.y){
         rig.position.add(scratch.set(0,shellY,0).applyQuaternion(rig.quaternion))
-        rig.quaternion.premultiply(tilt.setFromEuler(angles.set(body.pitch,body.yaw,body.roll,'YXZ')))
+        rig.quaternion.premultiply(tilt.setFromEuler(angles.set(body.pitch+recoil.pitch,body.yaw,body.roll,'YXZ')))
         rig.position.sub(scratch.set(0,shellY,0).applyQuaternion(rig.quaternion))
-        rig.position.add(scratch.set(body.x,body.y,body.z))
+        rig.position.add(scratch.set(body.x,body.y+recoil.y,body.z+recoil.z))
       }
       const grip=supportingPose(equip,pose.hand,resting)
       const hand=extra?cradle:support

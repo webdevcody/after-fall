@@ -38,3 +38,38 @@ export function bracePose(age,push,reduced){
   const settle=(1-ease(age,.14,.43))*(reduced?.19:1)
   return (1-push)*(.53+.46*settle+.14*settle*Math.sin(23*age))
 }
+
+// Camera art only. A sharp angular attack is followed by the weight of
+// the palm, with a small counter-motion in the last part of the return.
+// Values are [peak time, settle time, angle, lift, pressure] in rig space.
+const strokes={
+  pistol: [.027,.211,.318,3.97,3.63],
+  deagle: [.032,.236,.409,5.12,4.31],
+  carbine:[.018,.112,.14,2.31,1.78],
+  ak:     [.021,.155,.196,3.18,2.38],
+  scatter:[.033,.338,.277,4.29,3.18]
+}
+function impulse(t,crest,end){
+  if(t<crest){
+    const u=t/crest
+    return u*(2-u)
+  }
+  return 1-ease(t,crest+.008,end)
+}
+
+export function shotPose(id,age,focus,reduced,out={}){
+  const track=strokes[id]
+  if(!track||age<=0||age>=track[1]){
+    out.pitch=out.y=out.z=0
+    return out
+  }
+  const [crest,end,angle,height,push]=track
+  const strength=(1-.24*focus)*(reduced?.28:1)
+  const follow=impulse(age,crest*1.41,end*.92)
+  const recoil=impulse(age,crest,end*.8)
+  const settle=Math.sin(Math.PI*ease(age,end*.62,end))**2
+  out.pitch=angle*strength*(.86*recoil+.14*follow-.073*settle)
+  out.y=height*strength*(.37*recoil+.63*follow-.048*settle)
+  out.z=push*strength*impulse(age,crest*.8,end*.72)
+  return out
+}

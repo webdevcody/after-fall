@@ -207,17 +207,20 @@ export function hands(game,eye,dt){
   const cameraSlope=Math.tan((eye.camera||1.2)/2)
   const frame=pose(poses,s,dt,fold,fold?Math.tan(66.5*radians/2)/cameraSlope:0)
   const id=frame.id
-  // The long silhouettes continue past the bottom edge. Push the entire
+  const compact=frame.compactDepth
+  // The sleeves continue past the bottom edge. Push the entire
   // assembly out of the near plane, scaling every camera offset equally
   // so framing and wrist contacts hold even during the action tilt.
-  if(frame.cradle){
+  if(frame.cradle||compact){
     const free=Math.max(0,clearance(game)-.22)/.46
     const target=Math.max(0,1-free*free)
     tuck+=(target-tuck)*(1-Math.exp(-dt*(target>tuck?42:12)))
     if(Math.abs(target-tuck)<.0001)tuck=target
   }else tuck=0
   lower=tuck*(frame.tuckDepth||0)
-  const depth=frame.cradle?.50-.31*tuck:id==='sword'?.39-.14*fold:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
+  const depth=compact?compact+(.255-compact)*tuck:
+    frame.cradle?.50-.31*tuck:id==='sword'?.39-.14*fold:
+    id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   // The foreground responds before the buffered scene FOV catches up.
@@ -232,9 +235,9 @@ export function hands(game,eye,dt){
   pieces.left.handleft=!!frame.left
   pieces.right.handright=!!frame.right
   for(const id in pieces)if(frame[id])place(pieces[id],frame[id],lens)
-  // Follow the long assembly with its fill. Double the distance needs four
+  // Follow the scaled assembly with its fill. Double the distance needs four
   // times the intensity to preserve the same surface brightness.
-  const fill=frame.cradle?depth/.22:1
+  const fill=frame.cradle||compact?depth/.22:1
   rim.at.x=.074*tuck*scale
   rim.at.y=-.047*fill-lower*scale
   rim.at.z=-.106*fill

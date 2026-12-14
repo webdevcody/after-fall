@@ -384,3 +384,47 @@ test('a sprint ending at the service wall cannot clip the moving sword on the co
     clear()
   }
 })
+
+test('compact cuffs clear the near plane through kick, focus and replacement in open and tight views',async()=>{
+  const {actors,state,camera,eye,step,clear}=await fixture()
+  const sleeves=['left','right','support'].map(id=>[id,verticesOf(id)])
+  const v=new Vector3()
+  camera.rotation.y=-Math.PI/2
+  camera.position.z=-12.2
+  for(const id of ['pistol','deagle']){
+    state.weapon=id
+    const samples=[...sleeves,[id,verticesOf(id)]]
+    for(const wall of [false,true]){
+      camera.position.x=wall?20.0785:18
+      let near=Infinity,far=0
+      for(let i=-55;i<196;i++){
+        state.aiming=i>=20&&i<60
+        if(i===0||i===52)state.shotAt=state.time
+        state.reloading=i>=73
+        if(i===73){state.reloadAt=state.time;state.reloadDuration=equipment[id].reload}
+        const fov=(state.aiming?56:82)*Math.PI/180
+        eye.camera+=(fov-eye.camera)*(1-Math.exp(-14/60))
+        step()
+        if(i<0)continue
+        const slope=Math.tan(eye.camera/2)
+        const size=[...actors].find(a=>a['hand'+id]).size[2]
+        for(const [key,points] of samples){
+          const actor=[...actors].find(a=>a['hand'+key])
+          assert.equal(actor.size[2],size)
+          const matrix=modelMatrix(actor)
+          for(const point of points){
+            v.copy(point).applyMatrix4(matrix)
+            const h=-v.z*slope
+            if(Math.abs(v.x)<h*2.4&&Math.abs(v.y)<h){
+              near=Math.min(near,-v.z)
+              far=Math.max(far,-v.z)
+            }
+          }
+        }
+      }
+      assert.ok(near>.05&&Number.isFinite(near),id+' sleeve near '+near)
+      if(wall)assert.ok(far<.22,id+' reached wall '+far)
+    }
+  }
+  clear()
+})
