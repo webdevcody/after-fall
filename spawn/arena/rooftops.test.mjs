@@ -40,15 +40,12 @@ test('browser and native ledges agree and all climb starts are reachable',()=>{
 
 // The shipped GLB is generated from createTown. Probe the actual triangles,
 // including decorative overhangs that never enter street navigation.
-async function geometry(){
+async function geometry(bounds){
   const bytes=file('town.glb')
   const loader=new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:async()=>null}))
   const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')
   scene.updateMatrixWorld(true)
-  const lanesByRoof=level.rooftops.map(({edge},i)=>{
-    const bounds=new Box3().setFromPoints([v(...edge),street(...lanes[i])]).expandByVector(v(1,3,1))
-    return {bounds,faces:[]}
-  })
+  const regions=bounds.map(bounds=>({bounds,faces:[]}))
   const face=new Triangle(),box=new Box3()
   scene.traverse(mesh=>{
     if(!mesh.isMesh)return
@@ -59,10 +56,10 @@ async function geometry(){
       const vertices=[face.a,face.b,face.c]
       for(const p of vertices)p.applyMatrix4(mesh.matrixWorld)
       box.setFromPoints(vertices)
-      for(const lane of lanesByRoof)if(lane.bounds.intersectsBox(box))lane.faces.push(face.clone())
+      for(const region of regions)if(region.bounds.intersectsBox(box))region.faces.push(face.clone())
     }
   })
-  return lanesByRoof
+  return regions.map(region=>region.faces)
 }
 
 function hitDistance(faces,from,to){
@@ -80,9 +77,10 @@ function occupied(faces,p,radius,heel,head){
 }
 
 test('each rendered wall supports the climb, exposes its watcher and clears the entire pounce',async()=>{
-  const geometryByRoof=await geometry()
+  const geometryByRoof=await geometry(level.rooftops.map(({edge},i)=>
+    new Box3().setFromPoints([v(...edge),street(...lanes[i])]).expandByVector(v(1,3,1))))
   for(const [i,roof] of level.rooftops.entries()){
-    const {faces}=geometryByRoof[i]
+    const faces=geometryByRoof[i]
     const player=street(...lanes[i]),eye=player.clone().addScaledVector(up,1.57)
     const [nx,nz]=roof.normal,normal=v(nx,0,nz),side=v(-nz,0,nx)
     const edge=v(...roof.edge),base=v(...roof.base),lip=v(...roof.lip)
@@ -126,4 +124,25 @@ test('a raised checkpoint placard blocks the unsafe arc but leaves a neighboring
   assert.ok(landingPlan(level,{...roof,corridor:[]},target))
   assert.equal(landingPlan(level,roof,target),null)
   assert.ok(landingPlan(level,roof,street(...lanes[5])))
+})
+
+
+test('the chapel keeps the camera outside its siding, sills and boards without closing the lane',async()=>{
+  const [faces]=await geometry([new Box3(v(6.8,.55,-17.2),v(9.25,2.7,-8.78))])
+  const radius=.22
+  // Walk into the chapel from the road. Probe from outside the wall so
+  // a camera inside the boards cannot accidentally pass a forward ray test.
+  for(const z of [-17.09,-16.625,-16.15506,-16.113,-15.672,-14.861,-14.08,-13.38,-12.65,-11.277,-10.308,-9.452,-8.87]){
+    const p=move(level,street(6.42,z),4.5,0,radius)
+    assert.ok(Math.abs(p.z-z)<.001,'unexpected lateral push at '+z)
+    let clearance=Infinity
+    for(const y of [.66,1.04,1.31,1.57,1.698,1.927,2.06,2.266,2.52]){
+      const gap=hitDistance(faces,v(6.4,y,z),v(9.25,y,z))+6.4-p.x
+      clearance=Math.min(clearance,gap)
+    }
+    assert.ok(clearance>=radius-.001,'camera clips trim at '+z)
+    assert.ok(clearance<radius+.08,'excessive collision margin at '+z)
+  }
+  const end=move(level,street(6.58,-18.05),0,9.2,radius)
+  assert.ok(Math.abs(end.x-6.58)<.001&&Math.abs(end.z+8.85)<.001,'chapel lane obstructed')
 })

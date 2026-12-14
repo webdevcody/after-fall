@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {carriage,collapse,focusPitch,cameraEye} from './motion.js'
+import {handMotion} from './hand-motion.js'
 
 const runner=()=>({speed:5.1,running:true,grounded:true,exertion:1,breathPhase:1})
 
@@ -54,6 +55,57 @@ test('alternating shoulder arcs bank the horizon without deflecting the view',()
   assert.ok(left.roll<rest.roll&&rest.roll<right.roll)
   assert.ok(Math.abs(right.roll-left.roll)<.08)
   assert.ok(!sample(1,true).roll)
+})
+
+test('long-prop focus banks briefly and returns level without shifting the center ray',()=>{
+  for(const fps of [15,30,60,144])for(const weapon of ['carbine','ak','scatter']){
+    const rig=carriage(),reference=carriage()
+    const s={...runner(),weapon,speed:0,running:false,breathPhase:0,mode:'playing'}
+    let entering=0,leaving=0
+    for(let i=0;i<fps*2;i++){
+      s.aiming=i<fps
+      const shift=rig.update(s,1/fps,0,0)
+      const baseline=reference.update({...s,weapon:'pistol'},1/fps,0,0)
+      assert.deepEqual(shift,baseline)
+      if(s.aiming)entering=Math.max(entering,-s.roll)
+      else leaving=Math.max(leaving,s.roll)
+      if(i%fps===fps-1){
+        assert.equal(s.roll,0)
+        assert.equal(s.shoulderRise,0)
+      }
+    }
+    assert.ok(entering>.014&&entering<.016)
+    assert.ok(leaving>.008&&leaving<.01)
+  }
+})
+
+test('interrupted focus cannot accumulate motion or leak through a pause, pin or reduced motion',()=>{
+  const rig=carriage()
+  const s={...runner(),weapon:'carbine',speed:0,running:false,mode:'playing'}
+  const hands=handMotion({camera:{rotation:{x:0,y:0}},state:s})
+  const step=dt=>{
+    rig.update(s,dt,0,0)
+    return hands.update(dt)
+  }
+  for(let i=0;i<800;i++){
+    s.aiming=i%7<3
+    const out=step(i%11===4?.063:1/90)
+    assert.ok(Math.abs(s.roll)<.016)
+    assert.ok(Math.abs(s.shoulderRise)<2.25&&Math.abs(out.y)<3)
+  }
+  for(const block of [{mode:'paused'},{grabbed:true,pinned:true},{reducedMotion:true},
+    {weapon:'pistol'},{weapon:'knife'},{reloading:true}]){
+    Object.assign(s,{mode:'playing',weapon:'carbine',grabbed:false,pinned:false,
+      reducedMotion:false,reloading:false,aiming:false})
+    for(let i=0;i<60;i++)step(1/60)
+    s.aiming=true
+    step(1/18)
+    assert.ok(s.roll<-.014&&s.shoulderRise>2)
+    Object.assign(s,block)
+    step(1/60)
+    assert.equal(s.roll,0)
+    assert.equal(s.shoulderRise,0)
+  }
 })
 
 test('ankle holds frame a low attacker and return smoothly unless the player intervenes',()=>{
