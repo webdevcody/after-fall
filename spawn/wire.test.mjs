@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { equipment, pickupPrompt, playerState } from '../shared/campaign.js'
+import { insertBits } from '../shared/reload-motion.js'
 import { starts, schema } from './native/arena.js'
 import {
   buttons, command, sample, seatStride, enemyStride, stockTypes, readSeat, writeSeat, readEnemy, writeEnemy
@@ -56,6 +57,24 @@ test('server snapshots preserve slots, partial magazines, notices and distinct s
   }
   assert.ok(buffer.every(Number.isFinite))
   assert.ok(readSeat(buffer, 2, {}).prompt.includes('Replace Shotgun'))
+})
+
+test('paint shares the existing flag channel without changing older clients or adjacent seats', () => {
+  assert.deepEqual(Object.values(insertBits).sort((a, b) => a - b), [1, 2, 4, 8, 16])
+  const data = new Float32Array(2 * seatStride)
+  const state = { ...playerState(), mode: 'playing', aiming: true, pinned: true, reducedMotion: true }
+  writeSeat(data, 1, 9, game(state))
+  const legacy = data.slice()
+  const flagIndex = seatStride + 52
+  assert.equal(readSeat(legacy, 1, { insertMask: 31 }).insertMask, 0)
+  for (let value = 0; value < 32; value++) {
+    writeSeat(data, 1, 9, game({ ...state, insertMask: value }))
+    const seat = readSeat(data, 1, {})
+    assert.equal(seat.insertMask, value)
+    assert.ok(seat.aiming && seat.pinned && seat.reducedMotion && !seat.reloading)
+    data[flagIndex] &= 0xfff // previous readers inspect only the first 12 flags
+    assert.deepEqual(data, legacy)
+  }
 })
 
 test('all threat roles, shock timing, rush cues and hit metadata fit inside the fixed enemy stride', () => {

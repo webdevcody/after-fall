@@ -602,8 +602,6 @@ export function sidearm(m,broad=false) {
     }
   }
   part.box('frame',bevel,[0,4.88,4.18],[2.8,.47,.13],.06)
-  part.box('rubber',tint[0],[0,-7.54,1.04],[3.88,1.26,5.64],.3)
-  part.box('frame',bevel,[0,-6.89,.89],[3.42,.44,5.15],.16,undefined,.1)
   const gun=part.build()
   stencil(gun,broad?'23674':'17954',4.39,[broad?-2.74:-2.38,6.95,-6.39],[0,-PI*.5,0],broad?'#282b2b':'#c2c3b3')
   return gun

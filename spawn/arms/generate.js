@@ -47,6 +47,45 @@ function surfaceNormal(height,scale){
   return texture
 }
 
+// The native renderer can omit vertex tint on untextured attachments.
+// Give each solid its own tiny embedded palette. A triangle looks up one
+// painted cell, so there is no interpolation across unrelated colors.
+function enamel(model){
+  for(const mesh of model.children){
+    mesh.geometry=mesh.geometry.clone()
+    mesh.material=mesh.material.clone()
+    const {color,uv}=mesh.geometry.attributes
+    const palette=new Map(),cells=[],tone=new T.Color()
+    for(let i=0;i<color.count;i+=3){
+      const channel=j=>Math.round(255*Math.min(1,
+        (color.array[i*3+j]+color.array[i*3+j+3]+color.array[i*3+j+6])/3))
+      tone.setRGB(channel(0)/255,channel(1)/255,channel(2)/255)
+      const paint=tone.getHex()&0xfcfcfc
+      if(!palette.has(paint))palette.set(paint,palette.size)
+      cells.push(palette.get(paint))
+    }
+    const edge=2**Math.ceil(Math.log2(Math.sqrt(palette.size)))
+    const width=edge*4
+    const data=new Uint8Array(width*width*4)
+    for(const [paint,key] of palette){
+      const x=key%edge*4,y=Math.floor(key/edge)*4
+      for(let i=0;i<16;i++){
+        const offset=((y+(i>>2))*width+x+(i&3))*4
+        data.set([paint>>16,paint>>8&255,paint&255,255],offset)
+      }
+    }
+    for(let i=0;i<uv.count;i++){
+      const k=cells[Math.floor(i/3)]
+      uv.setXY(i,(k%edge+.5)/edge,(Math.floor(k/edge)+.5)/edge)
+    }
+    mesh.geometry.deleteAttribute('color')
+    mesh.material.vertexColors=false
+    const map=mesh.material.map=new T.DataTexture(data,width,width)
+    map.colorSpace=T.SRGBColorSpace
+  }
+  return model
+}
+
 function bake(source){
   source.updateMatrixWorld(true)
   const buckets=new Map(),textures=new Map()
@@ -78,7 +117,7 @@ function bake(source){
       const material=o.material.clone()
       for(const field of ['map','roughnessMap']){
         const tex=material[field]
-        if(!tex?.isDataTexture)continue
+        if(!tex?.isDataTexture||tex.colorSpace===T.SRGBColorSpace)continue
         if(!textures.has(tex))textures.set(tex,tile(tex,field==='map'))
         material[field]=textures.get(tex)
       }
@@ -156,6 +195,19 @@ export async function exportArms(){
           }
           await save(label,object)
         }
+      }
+      // Save the loose solids in their own local frame, then exclude
+      // both from the baked parent so a missing insert leaves a real gap.
+      if(!isMelee(id))for(const suffix of ['-insert','-insert-alt']){
+        const key=id+suffix
+        const insert=overlay.getObjectByName(key)
+        const local=insert.clone()
+        local.visible=true
+        local.position.set(0,0,0)
+        local.quaternion.identity()
+        local.scale.setScalar(.01)
+        await save(key,bake(enamel(local)))
+        insert.visible=false
       }
       left.visible=right.visible=support.visible=cradle.visible=open.visible=false
       await save(id,bake(overlay))

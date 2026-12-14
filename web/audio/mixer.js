@@ -1,5 +1,5 @@
-import foley from './foley.json'
-import field from './field.json'
+import foley from './foley.json' with { type:'json' }
+import field from './field.json' with { type:'json' }
 import {physicalCues, sampleRate} from './physical.js'
 import {gearCues} from './gear.js'
 

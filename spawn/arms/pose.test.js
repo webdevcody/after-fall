@@ -5,6 +5,7 @@ import {Euler,Quaternion,Vector3,MathUtils} from 'three'
 import {equipment,isMelee,playerActions,playerState,swapDuration} from '../../shared/campaign.js'
 import {cradleWrist,cupped} from '../../shared/hold-motion.js'
 import {pose} from './pose.js'
+import {insertBits,insertCenter} from '../../shared/reload-motion.js'
 
 const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url),'utf8'))
 function sample(id='pistol'){
@@ -221,5 +222,47 @@ test('long silhouettes align at contact and keep the second wrist anchored durin
         if(j===47)assert.ok(palm(frame,0,0,0).distanceTo(rest)<1e-7)
       }
     }
+  }
+})
+
+test('native painted pieces follow the palm and remain host-selected across missed frames',()=>{
+  for(const [id,bit] of Object.entries(insertBits)){
+    const s=sample(id)
+    Object.assign(s,{moving:true,ammo:11,reserve:48,reloadDuration:equipment[id].reload})
+    const [x,y,z]=insertCenter[id].map(n=>n*.01)
+    const distance=(frame,part)=>attachment(part)(new Vector3()).distanceTo(palm(frame,x,y-.0689,z))
+    const step=()=>pose(poses,s,1/60)
+    let f=step()
+    assert.ok(f.insert&&!f.alternate&&distance(f,f.insert)<1e-7)
+    s.reloadAt=s.time
+    s.reloading=true
+    s.time+=.414*s.reloadDuration
+    f=step()
+    assert.ok(f.insert&&f.alternate)
+    assert.ok(distance(f,f.insert)>.19&&distance(f,f.alternate)>.10)
+    // An entire completion and subsequent action can happen between
+    // snapshots. Neither a count change nor elapsed time decides a finish.
+    s.time+=1.5*s.reloadDuration
+    s.reloading=false
+    s.reserve=71
+    s.insertMask=bit
+    f=step()
+    assert.ok(!f.insert&&f.alternate&&distance(f,f.alternate)<1e-7)
+    s.reloadAt=s.time
+    s.reloading=true
+    s.time+=.41*s.reloadDuration
+    f=step()
+    assert.ok(f.insert&&f.alternate&&distance(f,f.alternate)>distance(f,f.insert))
+    s.reloading=false
+    s.ammo=12
+    s.reserve=20
+    f=step()
+    assert.ok(!f.insert&&f.alternate&&distance(f,f.alternate)<1e-7)
+    s.pose={}
+    f=step()
+    assert.ok(!f.insert&&f.alternate&&distance(f,f.alternate)<1e-7)
+    s.insertMask=0
+    f=step()
+    assert.ok(f.insert&&!f.alternate&&distance(f,f.insert)<1e-7)
   }
 })

@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { runInNewContext } from 'node:vm'
+import { Euler, Quaternion, Vector3 } from 'three'
+import { insertBits } from '../shared/reload-motion.js'
 import { plan } from './build.mjs'
 import { schema, starts } from './native/arena.js'
 import { readEnemy, readSeat, stockTypes } from './native/wire.js'
@@ -76,10 +78,10 @@ async function room({ scratch = Float32Array, fixture = false } = {}) {
     const size = /^(f32|u8)\[(\d+)\]$/.exec(type)
     matchState[key] = size ? new (size[1] === 'u8' ? Uint8Array : Float32Array)(Number(size[2])) : type === 'player' ? null : 0
   }
-  const tick = (frames = 1) => {
+  const tick = (frames = 1, skipFrame) => {
     for (let i = 0; i < frames; i++) {
       referee.entry.step(encounter, 1 / 30)
-      for (const d of devices.values()) d.tick()
+      for (const [person, d] of devices) if (!skipFrame?.(person)) d.tick()
     }
   }
   function join(name, person = participant(name)) {
@@ -152,6 +154,151 @@ test('staged server binds the camera, input, HUD, monsters, audio and inventory'
     assert.ok([...nodes].some(n => n.handpush))
   }
   assert.ok(sounds.size > 4)
+})
+
+function inserts(device) {
+  const shown = []
+  for (const node of device.nodes) {
+    for (const key of Object.keys(node)) {
+      if (key.startsWith('handinsert') && node[key]) shown.push({ node, key })
+    }
+  }
+  return shown
+}
+
+// Spawn places a model's foot at its anchor. Project its center into the
+// device viewport and measure the anchor relative to the moving parent.
+// World-space motion alone would let two indistinguishable props pass.
+function projected(device, model, insert) {
+  const orientation = ({ rotation: r }) => new Quaternion().setFromEuler(new Euler(-r.x, r.y - Math.PI, -r.z, 'YXZ'))
+  const origin = node => new Vector3(node.at.x, node.at.y, node.at.z)
+  const center = new Vector3(0, insert.size[1] / 2, 0).applyQuaternion(orientation(insert)).add(origin(insert))
+  const eye = [...device.nodes].find(t => t.eye)
+  const h = -center.z * Math.tan(eye.camera * .5)
+  const anchor = origin(insert).sub(origin(model)).applyQuaternion(orientation(model).invert()).divideScalar(model.size[2])
+  const screen = new Vector3(center.x / h, center.y / h, 0)
+  assert.ok([...anchor, ...screen].every(Number.isFinite))
+  return { anchor, screen, visible: h > 0 && Math.abs(screen.x) < 16 / 9 && Math.abs(screen.y) < 1 }
+}
+
+test('each device sees two distinct props exchange, settle and clear on interruption', async () => {
+  const { tick, join, matchState, encounter } = await room({ fixture: true })
+  const local = join('One')
+  local.tap('start')
+  const remote = join('Two')
+  remote.person.player.reduceMotion = true
+  remote.tap('start')
+  const match = encounter()
+  const seat = () => readSeat(matchState.seats, 0, {})
+  const pawn = match.players.get(seat().id)
+  const start = { ...pawn.feet }
+  const [peer] = inserts(remote)
+  assert.ok(peer)
+  function step(frames = 1, skipFrame) {
+    for (let i = 0; i < frames; i++) {
+      for (const e of match.enemies) {
+        e.action = 'hit'
+        e.until = match.time + 60
+      }
+      tick(1, skipFrame)
+      const other = inserts(remote)
+      assert.equal(other.length, 1)
+      assert.equal(other[0].node, peer.node)
+      assert.equal(other[0].key, peer.key)
+    }
+  }
+  function pickup(type) {
+    const p = match.supplies.find(p => p.type === type && p.readyAt <= match.time)
+    Object.assign(pawn.feet, { x: p.x, y: p.floorY, z: p.z })
+    step(2)
+    local.tap('collect')
+    Object.assign(pawn.feet, start)
+  }
+  for (const id of ['pistol', 'carbine', 'ak', 'scatter', 'deagle']) {
+    if (id !== 'pistol') pickup(id)
+    step(21)
+    assert.equal(local.panel.heldItem, id)
+    const model = [...local.nodes].find(t => t['hand' + id])
+    const [old] = inserts(local)
+    const key = 'handinsert' + id
+    assert.equal(old.key, key)
+    const rest = projected(local, model, old.node).anchor
+    local.tap('fire')
+    local.tap('reload')
+    const ammo = local.panel.ammo
+    assert.ok(local.panel.reloading)
+    let incoming, gap = false, distinct = false, detached = false
+    for (let frame = 0; frame < 80 && local.panel.reloading; frame++) {
+      const active = inserts(local)
+      assert.equal(local.panel.ammo, ammo)
+      assert.ok(active.length <= 2)
+      const pair = []
+      for (const item of active) {
+        const point = projected(local, model, item.node)
+        pair.push(point)
+        if (item.key === key) {
+          assert.equal(item.node, old.node)
+          if (point.visible && point.anchor.distanceTo(rest) > .035) detached = true
+        } else {
+          assert.equal(item.key, key + 'alt')
+          assert.notEqual(item.node, old.node)
+          if (incoming) assert.equal(item.node, incoming)
+          incoming = item.node
+        }
+      }
+      if (pair.length === 2 && pair.every(p => p.anchor.distanceTo(rest) > .035)) {
+        gap = true
+        if (pair.every(p => p.visible) && pair[0].screen.distanceTo(pair[1].screen) > .07) distinct = true
+      }
+      step()
+    }
+    assert.ok(detached && gap && distinct, id + ' must show an open gap and two separately visible props')
+    assert.equal(local.panel.reloading, false)
+    assert.equal(local.panel.ammo, ammo + 1)
+    assert.equal(seat().insertMask, insertBits[id])
+    assert.equal(readSeat(matchState.seats, 1, {}).insertMask, 0)
+    const settled = inserts(local)
+    assert.equal(settled.length, 1)
+    assert.equal(settled[0].node, incoming)
+    assert.equal(settled[0].key, key + 'alt')
+    assert.ok(projected(local, model, incoming).anchor.distanceTo(rest) < .002)
+    // Start the reverse exchange and cancel it while both are visible.
+    local.tap('fire')
+    local.tap('reload')
+    if (id === 'pistol') pickup('ammo')
+    for (let i = 0; i < 40 && inserts(local).length < 2; i++) step()
+    assert.equal(inserts(local).length, 2)
+    local.tap('pause')
+    assert.equal(inserts(local).length, 0)
+    assert.equal(local.panel.reloading, false)
+    local.tap('pause')
+    step(5)
+    assert.equal(local.panel.ammo, ammo)
+    assert.deepEqual(inserts(local).map(t => t.key), [key + 'alt'])
+    assert.equal(seat().insertMask, insertBits[id])
+    assert.equal(remote.panel.mode, 'playing')
+
+    // Miss just the completion snapshot. The next input consumes the gain
+    // before this device draws, so the count alone can't identify success.
+    local.tap('reload')
+    if (id === 'pistol') pickup('ammo')
+    const reserve = seat().reserve
+    local.panel.fire.held = true
+    let dropped = false
+    for (let i = 0; i < 80 && local.panel.reloading; i++) {
+      step(1, person => {
+        if (person !== local.person || dropped || seat().reloading) return false
+        dropped = true
+        return true
+      })
+    }
+    local.panel.fire.held = false
+    assert.ok(dropped && !local.panel.reloading)
+    assert.equal(local.panel.ammo, ammo)
+    assert.equal(seat().reserve, reserve - 1)
+    assert.equal(seat().insertMask, 0)
+    assert.deepEqual(inserts(local).map(t => t.key), [key])
+  }
 })
 
 test('staged clients share enemies, can move separately, and leave and rejoin a running room', async () => {
@@ -308,6 +455,8 @@ test('a rooftop pin is local to its seat, needs a fresh Space and clears on disc
   assert.equal(enemy.action, 'pin')
   for (let n = 0; n < 18; n++) advance()
   assert.ok(a.panel.grabbed && a.panel.pinned && seat(0).pinned)
+  assert.equal(inserts(a).length, 0)
+  assert.equal(inserts(b).length, 1)
   assert.equal(seat(0).lowGrab, false)
   assert.equal(seat(0).health, 100)
   assert.ok(!b.panel.grabbed && !b.panel.pinned && !seat(1).pinned)
@@ -325,6 +474,7 @@ test('a rooftop pin is local to its seat, needs a fresh Space and clears on disc
   assert.equal(enemy.action, 'shove')
   assert.ok(seat(0).shoveAt >= pinTime)
   assert.ok([...a.nodes].some(n => n.handpush))
+  assert.equal(inserts(a).length, 0)
   assert.ok(![...b.nodes].some(n => n.handpush))
   assert.ok(![...b.nodes].some(t => t.text === 'P1 !'))
   // The first look after a shove remains effective without snapping the
@@ -337,6 +487,7 @@ test('a rooftop pin is local to its seat, needs a fresh Space and clears on disc
     assert.ok(Math.abs(prior - eye.rotation.x) < .16)
   }
   assert.ok(Math.abs(eye.rotation.x - requested) < .013)
+  assert.equal(inserts(a).length, 1)
   assert.ok(Math.abs(eye.at.y - a.person.at.y - 1.57) < .04)
 
   // A different leaper can target the same survivor once grace expires.

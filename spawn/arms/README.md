@@ -1,8 +1,8 @@
 # First-person assets
 
-The checked-in GLBs and `poses.json` are a matched set. The Spawn packer reads those files directly. A normal build needs no model export. Each of the eight items has one first-person pose and one lightweight world copy. Six more assets supply shared hand, sleeve and shove poses.
+The checked-in GLBs and `poses.json` are a matched set. The Spawn packer reads those files directly. A normal build needs no model export. Each of the eight items has one first-person pose and one lightweight world copy. Six more assets supply shared hand, sleeve and shove poses. Each of the five reloading items also has two independently animated inserts with embedded paint palettes. A completed exchange alternates the visible finish.
 
-To review an art change, run `npm run dev` from the repository root and open `/spawn/arms/export.html` on that server. Download the 22 GLBs and `poses.json` to a scratch directory. Check that all 23 files arrived, since browsers can limit multiple downloads. Compare the changed meshes and their matching pose entries together. After copying the intended changes, run `npm run test:spawn` and `npm run spawn -- plan`.
+To review an art change, run `npm run dev` from the repository root and open `/spawn/arms/export.html` on that server. Download the 32 GLBs and `poses.json` to a scratch directory. Check that all 33 files arrived, since browsers can limit multiple downloads. Compare the changed meshes and their matching pose entries together. After copying the intended changes, run `npm run test:spawn` and `npm run spawn -- plan`.
 
 ## Comparing exports
 

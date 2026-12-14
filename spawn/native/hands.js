@@ -6,7 +6,8 @@ import {poses,layout} from './assets.js'
 const radians=Math.PI/180
 const stock=new Map()
 const pieces={}
-let current=null,held=null,lamp=null,rim=null,lastId='',scale=0,tuck=0
+let current=null,held=null,lamp=null,rim=null,lastId='',scale=0,tuck=0,lower=0
+let plain=null,striped=null
 
 function createStock(p){
   const type=p.type
@@ -39,6 +40,9 @@ function discard(p,slot){
 function clear(){
   for(const [p,slot] of stock)discard(p,slot)
   if(held)destroy(held)
+  if(plain)destroy(plain)
+  if(striped)destroy(striped)
+  plain=striped=null
   for(const id in pieces){
     destroy(pieces[id])
     delete pieces[id]
@@ -48,6 +52,36 @@ function clear(){
   held=lamp=rim=null
   lastId=''
   tuck=0
+}
+
+function inserts(eye){
+  plain=spawn({
+    at:[eye,0,-.5,-.1],rotation:[0,0,0],size:[.1,.1,.1],passable:true,
+    handinsertak:false,handinsertcarbine:false,handinsertscatter:false,
+    handinsertpistol:false,handinsertdeagle:false
+  })
+  striped=spawn({
+    at:[eye,0,-.5,-.1],rotation:[0,0,0],size:[.1,.1,.1],passable:true,
+    handinsertakalt:false,handinsertcarbinealt:false,handinsertscatteralt:false,
+    handinsertpistolalt:false,handinsertdeaglealt:false
+  })
+}
+
+// Each variant has a permanent actor, even through the brief overlap.
+function showInserts(frame,lens){
+  const id=frame.id
+  plain.handinsertak=!!frame.insert&&id==='ak'
+  plain.handinsertcarbine=!!frame.insert&&id==='carbine'
+  plain.handinsertscatter=!!frame.insert&&id==='scatter'
+  plain.handinsertpistol=!!frame.insert&&id==='pistol'
+  plain.handinsertdeagle=!!frame.insert&&id==='deagle'
+  striped.handinsertakalt=!!frame.alternate&&id==='ak'
+  striped.handinsertcarbinealt=!!frame.alternate&&id==='carbine'
+  striped.handinsertscatteralt=!!frame.alternate&&id==='scatter'
+  striped.handinsertpistolalt=!!frame.alternate&&id==='pistol'
+  striped.handinsertdeaglealt=!!frame.alternate&&id==='deagle'
+  if(frame.insert)place(plain,frame.insert,lens)
+  if(frame.alternate)place(striped,frame.alternate,lens)
 }
 
 function attach(eye){
@@ -88,6 +122,10 @@ function select(id,depth){
   held.handak=id==='ak'
   held.handdeagle=id==='deagle'
   held.size=size(poses[id])
+  if(poses[id+'-insert']){
+    plain.size=size(poses[id+'-insert'])
+    striped.size=size(poses[id+'-insert-alt'])
+  }
   for(const key in pieces)pieces[key].size=size(poses[key])
   lastId=id
 }
@@ -132,7 +170,7 @@ function place(model,frame,lens){
   const p=frame.feetPosition,r=frame.rotation
   // Reproduce the overlay FOV by moving the authored hand pivot along Z.
   model.at.x=(p.x+.074*tuck)*scale
-  model.at.y=(p.y-.22*tuck)*scale
+  model.at.y=(p.y-lower)*scale
   model.at.z=-(p.depth+frame.focus*(lens-1))*scale
   // Compensate Spawn's +Z model convention in the local YXZ basis.
   model.rotation.x=-r.pitch*radians
@@ -151,6 +189,7 @@ export function hands(game,eye,dt){
   }
   const s=game.state
   if(!held)attach(eye)
+  if(!plain||!striped){inserts(eye);lastId=''}
   for(const p of game.supplies){
     const slot=stock.get(p)
     if(slot&&(p.readyAt>s.time||slot.type!==p.type))discard(p,slot)
@@ -167,11 +206,13 @@ export function hands(game,eye,dt){
     tuck+=(target-tuck)*(1-Math.exp(-dt*(target>tuck?42:12)))
     if(Math.abs(target-tuck)<.0001)tuck=target
   }else tuck=0
+  lower=tuck*(frame.tuckDepth||0)
   const depth=frame.cradle?.50-.31*tuck:id==='knife'?.38:isMelee(id)||s.reloading?.34:.22
   if(id!==lastId||depth!==scale)select(id,depth)
   const fov=66.5-8.5*s.pose.aim
   const lens=Math.max(.67,Math.min(1.18,Math.tan(fov*radians/2)/Math.tan((eye.camera||1.2)/2)))
   place(held,frame,lens)
+  showInserts(frame,lens)
   pieces.free.handfree=!!frame.free
   pieces.support.handsupport=!!frame.support
   pieces.cradle.handcradle=!!frame.cradle
@@ -182,7 +223,7 @@ export function hands(game,eye,dt){
   // times the intensity to preserve the same surface brightness.
   const fill=frame.cradle?depth/.22:1
   rim.at.x=.074*tuck*scale
-  rim.at.y=-.047*fill-.22*tuck*scale
+  rim.at.y=-.047*fill-lower*scale
   rim.at.z=-.106*fill
   rim['light/lamp'].range=.24*fill
   rim['light/lamp'].intensity=((s.flashlight?.011:.007)+s.pose.aim*.004)*s.fpvRaised*fill*fill

@@ -22,7 +22,7 @@ const portable = new Set([
   'spawn/run.js', 'spawn/seat.js', 'spawn/contact.js',
   'shared/campaign.js', 'shared/navigation.js', 'shared/director.js', 'shared/pursuit.js',
   'shared/motion.js', 'shared/hand-motion.js', 'shared/combat.js', 'shared/threats.js',
-  'shared/hud.js', 'shared/cues.js', 'shared/leaper.js'
+  'shared/hud.js', 'shared/cues.js', 'shared/leaper.js', 'shared/reload-motion.js'
 ])
 async function bundle(entry) {
   const result = await build({
@@ -46,6 +46,8 @@ export async function plan() {
   }
   sources.set('pose.js', 'spawn/arms/pose.js')
   sources.set('knife-motion.js', 'shared/knife-motion.js')
+  // Audio references this module through a relative import from shared/cues.
+  sources.set('reload-motion.js', 'shared/reload-motion.js')
   sources.set('lighting.js', 'shared/lighting.js')
   sources.set('trauma.js', 'shared/trauma.js')
   sources.set('infected-pose.js', 'spawn/infected-pose.js')
@@ -56,7 +58,7 @@ export async function plan() {
   for (const [name, path] of sources) {
     let body = (await text(path))
       .replace(/(['"])\.\.\/(?:arms\/)?(pose|infected-pose|ui|run)\.js\1/g, "'./$2.js'")
-      .replace(/(['"])(?:\.\.\/){1,2}shared\/(knife-motion|hold-motion|lighting|trauma|cues|case-marks|threats|leaper|hud)\.js\1/g,
+      .replace(/(['"])(?:\.\.\/){1,2}shared\/(knife-motion|hold-motion|reload-motion|lighting|trauma|cues|case-marks|threats|leaper|hud)\.js\1/g,
         (_, quote, module) => {
           const filename = module + '.js'
           if (module !== 'hud') sources.set(filename, 'shared/' + filename)

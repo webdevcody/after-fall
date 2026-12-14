@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 import { test } from 'node:test'
 import { createRun } from './run.js'
+import { equipment } from '../shared/campaign.js'
+import { reloadCues } from '../shared/reload-motion.js'
 
 const layout = JSON.parse(readFileSync(new URL('./arena/layout.json', import.meta.url)))
 const source = readFileSync(new URL('./native/audio.js', import.meta.url), 'utf8')
@@ -133,6 +135,81 @@ function multiplayer() {
   mix(game,0)
   return { state, ally, own, tick, game }
 }
+
+test('the solo event and replicated clock produce one Foley sequence and cancel it on pause', () => {
+  const {game, tick} = start()
+  tick({pressed:{fire:true}})
+  tick({pressed:{reload:true}})
+  assert.ok(game.state.reloading)
+  for (let i=0; i<20; i++) tick()
+  assert.equal(played('reload').length, 1)
+  assert.equal(played('draw').length, 1)
+  tick({pressed:{pause:true}})
+  assert.ok(!latest('draw').playing)
+  tick({pressed:{pause:true}})
+  for (let i=0; i<115; i++) tick()
+  assert.equal(played('latch').length + played('rack').length, 0)
+})
+
+test('repeated multiplayer snapshots time the local and nearby cues independently', () => {
+  const peaks = {draw:.0225, latch:.1225, rack:.0475}
+  for (const [weapon, beats] of Object.entries(reloadCues)) {
+    const {state, ally, tick} = multiplayer()
+    const duration = equipment[weapon].reload
+    for (const seat of [state, ally]) {
+      Object.assign(seat, {weapon, reloading:true, reloadAt:state.time, reloadDuration:duration})
+    }
+    const times = []
+    for (let frame=0; frame/60 < duration; frame++) {
+      const before = calls.length
+      tick()
+      tick(0)
+      for (const cue of calls.slice(before)) {
+        if (!cue.where && peaks[cue.name]) times.push((frame+1)/60 + peaks[cue.name]/cue.rate)
+      }
+      if (frame === 29) ally.reloading = false
+    }
+    assert.equal(times.length, 3)
+    times.forEach((t,i) => assert.ok(Math.abs(t - duration*beats[i]) < 1/60, weapon))
+    assert.deepEqual(played('draw').map(c => c.where), [undefined, [1,3,1.32,0]])
+    assert.equal(latest('draw').playing, false)
+    assert.equal(played('latch').length, 1)
+    assert.equal(played('rack').length, 1)
+  }
+})
+
+test('muting, changing items, death and a restarted run discard the unfinished sequence', () => {
+  for (const change of [{muted:true}, {weapon:'knife'}, {mode:'dead'}, {time:0}]) {
+    const {state, tick} = multiplayer()
+    Object.assign(state, {reloading:true, reloadAt:state.time, reloadDuration:1.65})
+    tick()
+    assert.ok(latest('reload').playing)
+    Object.assign(state, change)
+    tick()
+    assert.ok(!latest('reload').playing)
+    Object.assign(state, {mode:'playing', muted:false, weapon:'pistol'})
+    for (let i=0; i<120; i++) tick()
+    assert.equal(played('draw').length + played('latch').length + played('rack').length, 0)
+  }
+})
+
+test('late snapshots recover upcoming accents and a missed cancel cannot blend two sequences', () => {
+  const {state, ally, tick} = multiplayer()
+  for (const seat of [state, ally]) {
+    Object.assign(seat, {reloading:true, reloadAt:state.time, reloadDuration:1.65})
+  }
+  tick(.6)
+  assert.equal(played('reload').length + played('draw').length, 0)
+  for (let i=0; i<25; i++) tick()
+  assert.equal(played('latch').length, 2)
+  state.reloadAt = state.time
+  tick()
+  assert.equal(played('reload').length, 1)
+  assert.deepEqual(played('latch').map(v => v.playing), [false, true])
+  for (let i=0; i<24; i++) tick()
+  assert.deepEqual(played('rack').map(v => v.where), [[1,3,1.32,0]])
+  assert.deepEqual(played('draw').map(v => v.where), [undefined])
+})
 
 test('late joins, repeated snapshots and seat changes do not replay sound', () => {
   const { state, ally, own, tick } = multiplayer()

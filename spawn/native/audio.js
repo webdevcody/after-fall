@@ -1,6 +1,6 @@
 import { sound } from 'lib/sound'
 import { createPulse } from '../../shared/trauma.js'
-import { cueGain, pickupCue, equipmentPitch, impactCue, rooftopSounds } from '../../shared/cues.js'
+import { cueGain, pickupCue, equipmentPitch, impactCue, rooftopSounds, reloadFoley } from '../../shared/cues.js'
 
 // Keep all playback on Spawn's game bus. The engine places street sounds in
 // space 1, including its own wall attenuation, while the recorder stays dry.
@@ -36,6 +36,9 @@ const clips = {
   carbine: '@asset:spawn/audio/carbine.mp3',
   knife: '@asset:spawn/audio/knife.mp3',
   reload: '@asset:spawn/audio/reload.mp3',
+  draw: '@asset:spawn/audio/draw.mp3',
+  latch: '@asset:spawn/audio/latch.mp3',
+  rack: '@asset:spawn/audio/rack.mp3',
   kill: '@asset:spawn/audio/kill.mp3',
   hit: '@asset:spawn/audio/hit.mp3',
   bite: '@asset:spawn/audio/bite.mp3',
@@ -61,7 +64,7 @@ const roof = rooftopSounds((name, gain, rate, source) => {
   return () => voice.stop(.018)
 })
 const allies = []
-let current, mode, wind, lungs, struggle, reload, heart, local, wave
+let current, mode, wind, lungs, struggle, heart, local, wave
 let boss, windup, swinging, warned, rushing, rushVoice
 let stride = 0, effort = 0, grounded = true, lastTime = -1
 let nextAttack = 0, nextFoot = 0, nextSwipe = 0, nextAllyStep = 0
@@ -90,7 +93,7 @@ function stopAll() {
   wind?.stop(.045)
   lungs?.stop(.025)
   struggle?.stop(.012)
-  wind = lungs = struggle = reload = heart = local = null
+  wind = lungs = struggle = heart = local = null
   boss = windup = swinging = rushing = rushVoice = null
   warned = false
   allies.length = 0
@@ -99,10 +102,40 @@ function stopAll() {
 
 // The server replicates event times. Only a new timestamp on this seat can
 // make a sound. Joining mid-wave, pausing and reconnecting set a baseline.
-function occurred(actor, prior, key, time) {
+function occurred(actor, prior, key, time, age = .35) {
   const before = prior[key], at = actor[key]
   prior[key] = at
-  return at > before && at >= time - .35 && at <= time + .05
+  return at > before && at >= time - age && at <= time + .05
+}
+
+function stopReload(track) {
+  track.reload?.voice?.stop(.018)
+  track.reload = null
+}
+
+// A single short voice per seat. Follow the replicated animation clock,
+// including delayed frames, rather than stretching one prerecorded sequence.
+function updateReload(track, actor, now, triggered, source) {
+  const {weapon, reloadAt, reloadDuration} = actor
+  const running = actor.reloading && !actor.grabbed
+  if (track.reload && (!running || track.reload.weapon !== weapon || track.reload.stamp !== reloadAt)) {
+    stopReload(track)
+  }
+  if (!running) return
+  const gain = source ? .12 : levels.reload
+  if (triggered && !track.reload) {
+    const score = reloadFoley(weapon, reloadDuration || 1.65)
+    if (!score) return
+    const at = reloadAt >= 0 ? reloadAt : now
+    track.reload = {score, weapon, stamp:reloadAt, at}
+    if (now - at < .12) track.reload.voice = play('reload', gain * .48, 1, source)
+  }
+  const take = track.reload
+  if (!take) return
+  const name = take.score.next(now - take.at)
+  if (!name) return
+  take.voice?.stop(.018)
+  take.voice = play(name, gain, take.score.rate, source)
 }
 
 function localEvents(game) {
@@ -124,7 +157,11 @@ function localEvents(game) {
     } else audio('shove')
   }
   prior.pinned = s.pinned
-  if (occurred(s,prior,'reloadAt',now)) audio('reload')
+  // A dropped snapshot can hide the opening, but the remaining accents
+  // still belong to the current animation. The score skips stale beats.
+  const loading = occurred(s,prior,'reloadAt',now,s.reloadDuration)
+  updateReload(prior, s, now, loading || pending.has('reload'))
+  pending.delete('reload')
   const change = occurred(s,prior,'weaponAt',now)
   if (occurred(s,prior,'pickupAt',now)) {
     pending.delete('pickup')
@@ -165,32 +202,25 @@ function teammates(game) {
     present |= 1 << seat
     let track = allies[seat]
     if (!track || track.id !== id) {
-      track?.reload?.stop(.018)
+      if (track) stopReload(track)
       track = allies[seat] = {id, x, z, stride:0}
     }
     const shot = occurred(member,track,'shotAt',s.time)
     const swing = occurred(member,track,'swingAt',s.time)
     const shove = occurred(member,track,'shoveAt',s.time)
-    const loading = occurred(member,track,'reloadAt',s.time)
+    const loading = occurred(member,track,'reloadAt',s.time,member.reloadDuration)
     const distance = Math.hypot(x-game.feet.x, z-game.feet.z)
     const travel = Math.hypot(x-track.x, z-track.z)
     track.x = x
     track.z = z
-    if (track.reload && !member.reloading) {
-      track.reload.stop(.018)
-      track.reload = null
-    }
+    if (track.reload && distance > 11) stopReload(track)
     if (distance > 30) continue
     const source = {x, y:y+(member.crouching ? .83 : 1.32), z}
     if (shot && weapon !== 'knife' && levels[weapon]) play(weapon, .32*levels[weapon], 1, source)
     if (distance > 11) continue
     if (swing) play(weapon === 'sword' || weapon === 'sledge' ? weapon : 'knife', .17, 1, source)
     if (shove) play('shove', .17, 1, source)
-    if (loading && member.reloading) {
-      track.reload?.stop(.018)
-      const rate = member.reloadDuration > 0 ? 1.65/member.reloadDuration : 1
-      track.reload = play('reload', .12, rate, source)
-    }
+    updateReload(track, member, s.time, loading, source)
     if (!member.grounded || !member.moving || member.grabbed || travel > 1.65) continue
     track.stride += travel
     const length = member.running ? 1.22 : .9
@@ -203,7 +233,7 @@ function teammates(game) {
   }
   for (let i=0; i<allies.length; i++) {
     if (!allies[i] || (present & (1<<i))) continue
-    allies[i].reload?.stop(.018)
+    stopReload(allies[i])
     allies[i] = null
   }
 }
@@ -381,19 +411,13 @@ export function mix(game, dt) {
     // the sky flash so both clocks stay aligned through long runs.
     play('thunder', .248)
   }
-  if (!s.reloading && reload) {
-    reload.stop(.018)
-    reload = null
-  }
   if (s.grabbed && swinging) {
     swinging.stop(.018)
     swinging = null
   }
   localEvents(game)
   for (const [name, source] of pending) {
-    if (name === 'reload') {
-      if (s.reloading) reload = play(name, levels[name], 1.65/s.reloadDuration)
-    } else if (name === 'sword' || name === 'sledge') {
+    if (name === 'sword' || name === 'sledge') {
       if (!s.grabbed) swinging = play(name,levels[name],1+.015*Math.sin(s.time*9.2))
     } else if (name !== 'hit' || !pending.has('kill')) {
       const rate = source ? .98 + .11*Math.sin(s.time*3.4) : 1
