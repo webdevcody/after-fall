@@ -1,9 +1,9 @@
 import * as T from 'three'
 import {infectedBody,loadInfected,infectionGrain} from './infected.js'
-import {createBodyPhysics} from './body-physics.js'
+import {createBodyPhysics} from '../shared/actors/body-physics.js'
 import {createSeverance} from './severance.js'
-import {crawlDriver} from './crawl.js'
-import {maxEnemies as livingLimit} from './director.js'
+import {crawlDriver} from '../shared/actors/crawl.js'
+import {maxEnemies as livingLimit} from '../shared/director.js'
 
 // Live slots and fallen bodies share room. Even if the wave director switches
 // species completely, the retained rigs and shadow buffers have a hard bound.

@@ -22,10 +22,13 @@ Spawn stores media by SHA-256. Large files use short-lived signed storage URLs. 
 
 ## Shared code and platform differences
 
+Run `npm run test:spawn` from the repository root to check the adapter and exports offline. To rebuild the first-person models, run `npm run dev`, open `/spawn/arms/export.html` on the local server and update the GLBs and pose data together before running the tests.
+
 | Input | Native use |
 | --- | --- |
-| `director.js`, `campaign.js`, `navigation.js`, `pursuit.js` | Shared wave timing, score, equipment, collision and routing. `run.js` connects them to native input. |
-| `motion.js`, `hand-motion.js`, `knife-motion.js` | Shared camera response, breathing, arm lag and swing curves. `native/afterfall.js` applies the lens transform in radians. |
+| [Shared lighting](../shared/lighting.js) | Common lamp behavior, flashlight parameters and lens coefficients for the native WGSL and browser GLSL. |
+| `shared/director.js`, `campaign.js`, `navigation.js`, `pursuit.js` | Shared wave timing, score, equipment, collision and routing. `run.js` connects them to native input. |
+| `shared/motion.js`, `hand-motion.js`, `knife-motion.js` | Shared camera response, breathing, arm lag and swing curves. `native/afterfall.js` applies the lens transform in radians. |
 | [Arena export](arena/README.md), `arms/`, [creature rigs](creatures/README.md), `audio/` | Local GLBs, placement data, poses and clips. The packer resolves content-addressed references from the exact bytes. See [asset credits](../public/THIRD-PARTY.txt). |
 | `native/`, `ui.js`, `contact.js` | Native room, camera, WGSL lighting and lens, HUD, positional audio and contact zones fitted to animated poses. |
 

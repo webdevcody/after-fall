@@ -1,4 +1,4 @@
-import {knifePose} from '../../knife-motion.js'
+import {knifePose} from '../../shared/knife-motion.js'
 
 // Native Spawn attachments have a bottom-center anchor. The baked palm
 // transform lets the whole attachment pivot around the original glove.

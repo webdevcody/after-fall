@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createViewmodel} from './viewmodel.js'
-import {playerState,equipment} from './campaign.js'
-import {createPickupModel} from './arena-models.js'
-import {handMotion} from './hand-motion.js'
+import {playerState,equipment} from '../shared/campaign.js'
+import {createPickupModel} from '../shared/models/arena-models.js'
+import {handMotion} from '../shared/hand-motion.js'
 
 // Exercise the actual model and camera in Node. Only painting texture pixels
 // and submitting GL calls are skipped.

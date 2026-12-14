@@ -2,7 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {workwear} from './workwear.js'
-import {motionDriver,impactPhase} from './infected-motion.js'
+import {motionDriver,impactPhase} from '../shared/actors/infected-motion.js'
 
 const flannels = [0,0x47807e,0x978345,0x5e6580,0x64653f]
 const {sin,cos} = Math

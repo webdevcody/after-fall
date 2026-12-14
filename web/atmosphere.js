@@ -1,5 +1,6 @@
+import {beam as lamp} from '../shared/lighting.js'
 import {optics} from './optics.js'
-import {mistNoise} from './weather.js'
+import {mistNoise} from '../shared/arena/weather.js'
 import * as T from 'three'
 
 // An uneven reflector pattern breaks up the otherwise uniform spotlight.
@@ -45,7 +46,7 @@ export function atmosphere(renderer,scene,camera){
   sun.shadow.needsUpdate=true
 
   // Cache only the sunlight. The camera lamp updates its own depth map.
-  const torch=new T.SpotLight(0xedf6ff,0,28,.342,.46,1.57)
+  const torch=new T.SpotLight(0xedf6ff,0,lamp.range,lamp.halfAngle,.46,1.57)
   torch.castShadow=true
   torch.map=reflector()
   torch.shadow.mapSize.set(768,768)
@@ -203,15 +204,15 @@ export function atmosphere(renderer,scene,camera){
       // A separately damped beam trails the chest during a turn. Clamp the
       // separation so a rapid reversal cannot extinguish the entire view.
       const sway=state.reducedMotion?0:Math.sin(state.breathPhase??0)*.016
-      const bias=state.aiming?.22:1
-      forward.set((.046+sway)*bias,(-.059+sway)*bias,-1).normalize().applyQuaternion(camera.quaternion)
+      const bias=state.aiming?lamp.aim:1
+      forward.set((lamp.yaw+sway)*bias,(lamp.pitch+sway)*bias,-1).normalize().applyQuaternion(camera.quaternion)
       if(lastShadow<0||state.reducedMotion)beam.copy(forward)
       else{
-        beam.lerp(forward,1-Math.exp(-13*dt))
-        offset.subVectors(beam,forward).clampLength(0,.24)
+        beam.lerp(forward,1-Math.exp(-lamp.follow*dt))
+        offset.subVectors(beam,forward).clampLength(0,lamp.lag)
         beam.copy(forward).add(offset).normalize()
       }
-      torch.position.copy(camera.position).add(offset.set(.108,-.09,0).applyQuaternion(camera.quaternion))
+      torch.position.copy(camera.position).add(offset.set(lamp.x,lamp.y,0).applyQuaternion(camera.quaternion))
       torch.target.position.copy(camera.position).addScaledVector(beam,9)
       if(state.moving||beam.distanceToSquared(forward)>.0002||performance.now()-lastShadow>32){
         torch.shadow.needsUpdate=true

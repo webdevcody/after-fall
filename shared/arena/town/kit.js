@@ -1,3 +1,4 @@
+import {lampStrength} from '../../lighting.js'
 import * as T from 'three'
 
 export const halfTurn=Math.PI, rightAngle=halfTurn/2
@@ -226,8 +227,7 @@ export async function townKit(scene){
     for(const lamp of lamps){
       const {sprite,mode,power,range}=lamp
       const d=sprite.position.distanceTo(p)
-      const blink=mode==='beacon'?.2+.8*Math.pow(.5+.5*Math.sin(t*3.8),3):
-        mode==='fault'&&Math.sin(t*3.48)+Math.cos(t*7.9)>1.51?.13+.62*Math.max(0,Math.sin(t*71)):1
+      const blink=lampStrength(mode,t)
       lamp.level=blink*power
       sprite.material.opacity=.665*blink*T.MathUtils.smoothstep(d,.3,1.4)*(1-T.MathUtils.smoothstep(d,15,36))
       lamp.distance=d-range*.5

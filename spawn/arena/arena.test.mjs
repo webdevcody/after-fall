@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import {Vector3} from 'three'
-import {move,visible} from '../../navigation.js'
-import {pursuit} from '../../pursuit.js'
-import {height} from '../../town/road.js'
+import {move,visible} from '../../shared/navigation.js'
+import {pursuit} from '../../shared/pursuit.js'
+import {height} from '../../shared/arena/town/road.js'
 import {town} from '../native/town.js'
 
 const level=JSON.parse(readFileSync(new URL('./layout.json',import.meta.url),'utf8'))

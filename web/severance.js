@@ -2,8 +2,8 @@ import {
   Bone, BufferGeometry, DetachedBindMode, DoubleSide, Group, MeshStandardMaterial,
   Quaternion, Skeleton, SkinnedMesh, Vector3
 } from 'three'
-import { bodyContacts } from './body-contact.js'
-import { limbBits, splitInfected } from './infected-segments.js'
+import { bodyContacts } from '../shared/actors/body-contact.js'
+import { limbBits, splitInfected } from '../shared/actors/infected-segments.js'
 
 const V = Vector3
 const templates = new WeakMap(), flying = new WeakMap()

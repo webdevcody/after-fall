@@ -1,3 +1,4 @@
+import {faultActive} from '../shared/lighting.js'
 import {between, shelterAt} from './audio/mixer.js'
 
 // Landmarks follow town/{station,utility,main-street}. Outdoor beds bypass
@@ -82,7 +83,7 @@ export function createAmbience(ctx, audio, play, bank) {
       }
     }
     // Match the failing light circuit in kit.updateLamps.
-    const fault = Math.sin(time*3.48) + Math.cos(time*7.9) > 1.51
+    const fault = faultActive(time)
     if (fault && !flickering) {
       for (const position of [sign,lamp]) {
         play(3220, .195, {position, q:.81, duration:.12, to:670, attack:.001})

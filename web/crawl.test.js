@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {slotLimit} from './infected-pool.js'
-import {pointsForKill} from './director.js'
+import {pointsForKill} from '../shared/director.js'
 import {encounter} from './test-support/encounter.js'
 
 const regions={

@@ -1,4 +1,4 @@
-import { splitInfected } from '../../infected-segments.js'
+import { splitInfected } from '../../shared/actors/infected-segments.js'
 
 // Keep the original vertex buffers, their skin bindings, material textures
 // and every existing animation. Re-index the surfaces by native material slot.

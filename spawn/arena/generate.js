@@ -2,9 +2,9 @@
 // portable mesh, collision boundaries and item coordinates cannot drift.
 import * as T from 'three'
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js'
-import {mistNoise} from '../../weather.js'
-import {createTown} from '../../town.js'
-import {sidewalks} from '../../town/road.js'
+import {mistNoise} from '../../shared/arena/weather.js'
+import {createTown} from '../../shared/arena/town.js'
+import {sidewalks} from '../../shared/arena/town/road.js'
 
 function layoutFor(level){
   const {bounds,spawn,spawnPoints,landmarks,lights}=level

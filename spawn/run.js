@@ -1,12 +1,12 @@
 // Standalone rules also drive this Spawn player's private, one-seat room.
 // Engine bindings live in native/. Positions are metres, +Y up. Camera
 // yaw and pitch use radians in the simulation and the Spawn adapter.
-import { director, pointsForKill, spawnPicker, waveBonus } from '../director.js'
-import { pickupCooldown, playerActions, playerState } from '../campaign.js'
-import { move, visible } from '../navigation.js'
-import { pursuit } from '../pursuit.js'
-import { carriage, collapse, focusPitch } from '../motion.js'
-import { handMotion } from '../hand-motion.js'
+import { director, pointsForKill, spawnPicker, waveBonus } from '../shared/director.js'
+import { pickupCooldown, playerActions, playerState } from '../shared/campaign.js'
+import { move, visible } from '../shared/navigation.js'
+import { pursuit } from '../shared/pursuit.js'
+import { carriage, collapse, focusPitch } from '../shared/motion.js'
+import { handMotion } from '../shared/hand-motion.js'
 import { contact } from './contact.js'
 
 const { sin, cos, min, max, hypot, exp, atan2 } = Math

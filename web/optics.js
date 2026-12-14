@@ -1,3 +1,4 @@
+import {iris,lens} from '../shared/lighting.js'
 import * as T from 'three'
 
 const vertexShader=`
@@ -27,9 +28,9 @@ export function optics(renderer,camera,frame,screen){
         vec3 rgb=texture2D(frame,uv*.88+.06).rgb;
         sum+=log(clamp(dot(rgb,vec3(.22,.68,.1)),.003,.6));
       }
-      float target=clamp(pow(.024/exp(sum/144.),.45),.62,1.58);
+      float target=clamp(pow(${iris.middle}/exp(sum/144.),${iris.power}),${iris.min},${iris.max});
       float old=texture2D(previous,vec2(.5)).x;
-      float rate=target<old?6.:1.75;
+      float rate=target<old?${iris.close.toFixed(2)}:${iris.open.toFixed(2)};
       float value=elapsed<0.?target:mix(old,target,1.-exp(-elapsed*rate));
       gl_FragColor=vec4(value,0.,0.,1.);
     }`)
@@ -63,11 +64,11 @@ export function optics(renderer,camera,frame,screen){
     }
     void main(){
       vec2 d=st-.5;
-      vec2 radius=d*vec2(2.,1.55);
+      vec2 radius=d*vec2(2.,${lens.radiusY});
       float rr=dot(radius,radius);
-      vec2 uv=.5+d*(1.+strength*(.096*rr-.131));
+      vec2 uv=.5+d*(1.+strength*(${lens.barrel}*rr-${lens.inset}));
       vec2 trail=motion.xy+motion.z*vec2(-d.y,d.x);
-      vec2 ca=strength*d*rr*.0037;
+      vec2 ca=strength*d*rr*${lens.split};
       vec3 col=texture2D(image,uv).rgb;
       col.r=texture2D(image,uv+ca).r;
       col.b=texture2D(image,uv-ca).b;
@@ -78,8 +79,8 @@ export function optics(renderer,camera,frame,screen){
       }
       float lum=dot(col,vec3(.22,.69,.09));
       float grain=noise(gl_FragCoord.xy+clock)-noise(gl_FragCoord.yx-clock-72.);
-      col=col*1.067-.015+grain*(.031-.014*lum);
-      float vignette=(1.-smoothstep(.99,1.36,rr))*(1.-.32*rr);
+      col=col*${lens.contrast}-${lens.black}+grain*(${lens.grain}-${lens.attenuation}*lum);
+      float vignette=(1.-smoothstep(${lens.knee},${lens.edge},rr))*(1.-${lens.falloff}*rr);
       col*=mix(1.,vignette,strength);
       gl_FragColor=vec4(max(col*(1.-fade),vec3(0.)),1.);
     }`)
@@ -96,7 +97,7 @@ export function optics(renderer,camera,frame,screen){
     const v=uniforms.motion.value
     if(s.mode!==mode||s.reducedMotion||!dt)v.set(0,0,0)
     else v.set((y-lastYaw)/camera.aspect,lastPitch-x,z-lastRoll)
-      .multiplyScalar(.008/Math.max(dt,.005)).clampLength(0,.041)
+      .multiplyScalar(lens.shutter/Math.max(dt,.005)).clampLength(0,lens.trail)
     lastYaw=y
     lastPitch=x
     lastRoll=z

@@ -29,3 +29,4 @@ test-results/
 spawn/.local/
 spawn/.auth/
 creation-stills/
+*.zip

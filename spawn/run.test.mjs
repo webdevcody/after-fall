@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRun } from './run.js'
-import { waveAt } from '../director.js'
+import { waveAt } from '../shared/director.js'
 
 const layout = JSON.parse(readFileSync(new URL('./arena/layout.json', import.meta.url)))
 function start() {

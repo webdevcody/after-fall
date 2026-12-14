@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Euler,Quaternion,Vector3,MathUtils} from 'three'
-import {playerActions,playerState} from '../../campaign.js'
+import {playerActions,playerState} from '../../shared/campaign.js'
 import {pose} from './pose.js'
 
 const poses=JSON.parse(readFileSync(new URL('./poses.json',import.meta.url),'utf8'))

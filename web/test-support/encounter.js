@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {createSurvivors} from '../survivors.js'
-import {move,visible} from '../navigation.js'
+import {move,visible} from '../../shared/navigation.js'
 
 export async function encounter(spawns=[],world={}) {
   const events=[],camera=new T.PerspectiveCamera(68,1,.04,55)
