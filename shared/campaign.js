@@ -1,16 +1,16 @@
 import {waveDuration} from './director.js'
 
 export const equipment={
-  pistol:{capacity:12,reserve:48,cadence:.245,reload:1.65,label:'Glock'},
-  scatter:{capacity:6,reserve:18,cadence:.78,reload:2.1,label:'Shotgun'},
-  carbine:{capacity:24,reserve:72,cadence:.115,reload:1.85,label:'M4A1'},
-  ak:{capacity:20,reserve:60,cadence:.16,reload:1.85,label:'AK-47'},
-  deagle:{capacity:6,reserve:24,cadence:.48,reload:1.96,label:'Desert Eagle'},
+  pistol:{capacity:12,reserve:48,cadence:.165,reload:1.65,label:'Glock'},
+  scatter:{capacity:6,reserve:18,cadence:.57,reload:2.1,label:'Shotgun'},
+  carbine:{capacity:24,reserve:72,cadence:.084,reload:1.85,label:'M4A1'},
+  ak:{capacity:20,reserve:60,cadence:.115,reload:1.85,label:'AK-47'},
+  deagle:{capacity:6,reserve:24,cadence:.315,reload:1.96,label:'Desert Eagle'},
   knife:{capacity:0,reserve:0,cadence:.62,contact:.19,reach:1.93,label:'Knife'},
   sword:{capacity:0,reserve:0,cadence:.77,contact:.245,reach:2.26,label:'Sword'},
   sledge:{capacity:0,reserve:0,cadence:1.18,contact:.41,reach:2.06,label:'Sledgehammer'}
 }
-export const swapDuration=.44
+export const swapDuration=.28
 export const isMelee=id=>equipment[id]?.contact>0
 
 export function weaponDamage(id,samples=1,headshot=false,limb=false){
@@ -50,12 +50,8 @@ export function pickupDestination(s,type){
 
 export function pickupPrompt(s,type){
   if(type==='health')return 'E · Medical kit'
-  if(type==='ammo')return 'E · Ammo'
-  if(!equipment[type])return ''
-  const slot=pickupDestination(s,type),current=s.slots[slot-1]
-  const start='E · '+equipment[type].label
-  if(current===type)return isMelee(type)?'':start+' ammo'
-  return start+' → '+slot+(current?' · Replace '+equipment[current].label:'')
+  if(isMelee(type)&&s.inventory[type])return ''
+  return type==='ammo'||equipment[type]?'E · Interact':''
 }
 
 export function resetPickup(p){
@@ -88,6 +84,12 @@ export function playerState(){
 export function playerActions(ctx){
   const {state:s,input,emit}=ctx
   let reload=0,cooldown=0,contact=0,swapping=0,dry=false
+  // History contains only actual equips. Slot reservations are not switches.
+  let history=[],tap=false,quick=false,held=false
+  function clearPending(){
+    tap=false
+    quick=held=false
+  }
   const mirror=()=>Object.assign(s,s.inventory[s.weapon])
   const busy=()=>s.grabbed||s.reloading||contact>0||swapping>0
   function select(slot){
@@ -96,6 +98,8 @@ export function playerActions(ctx){
     if(slot<3)s.lastGunSlot=slot
     const id=s.slots[slot-1]
     if(!id||id===s.weapon)return true
+    clearPending()
+    history=[s.weapon,...history].filter(old=>old!==id&&s.inventory[old]&&s.slots.includes(old))
     s.weapon=id
     s.weaponAt=s.time
     mirror()
@@ -108,12 +112,18 @@ export function playerActions(ctx){
   function equip(id){
     return !!s.inventory[id]&&select(s.slots.indexOf(id)+1)
   }
-  function interrupt(shove=false){
+  function cancelReload(){
     if(reload>0)emit('reloadCancel',{weapon:s.weapon})
-    reload=contact=0
-    s.aiming=s.reloading=false
+    reload=0
+    s.reloading=false
+  }
+  function interrupt(shove=false){
+    clearPending()
+    cancelReload()
+    contact=0
+    s.aiming=false
     input.fire=input.aim=false
-    if(shove)cooldown=.48
+    if(shove)cooldown=Math.max(cooldown,.48)
   }
   function collect(p){
     if(s.grabbed||!syncPickup(p,s.time))return 0
@@ -163,19 +173,45 @@ export function playerActions(ctx){
   }
   function update(dt){
     const pressed=key=>input.pressed.has(key)
+    // Retain only the fraction of the last frame that crossed a held
+    // repeat deadline. Do not bank missed shots during stalls or idle time.
+    const carry=held&&input.fire&&cooldown>0 ? Math.max(0,dt-cooldown) : 0
+    held=false
     cooldown=Math.max(0,cooldown-dt)
+    if(cooldown<1e-8)cooldown=0
+    // Only a press inside the last 80 ms can be queued. Resolve on the
+    // first frame crossing the deadline, even on a 12 Hz client.
+    if(dt>.12)tap=quick=false
     swapping=Math.max(0,swapping-dt)
+    if(swapping<1e-8)swapping=0
     if(pressed('KeyF')){
       s.flashlight=!s.flashlight
       emit('flashlight',{on:s.flashlight})
     }
-    if(s.grabbed)return
+    if(s.grabbed)return clearPending()
     if(contact>0){
       contact-=dt
       if(contact<=0)ctx.survivors.attack(s.weapon)
     }
+    if(pressed('KeyQ')&&contact<=0&&swapping<=.09){
+      quick=true
+    }
     for(let slot=1;slot<=3;slot++){
-      if(pressed('Digit'+slot)){select(slot);break}
+      if(pressed('Digit'+slot)){
+        quick=false
+        select(slot)
+        break
+      }
+    }
+    if(quick&&swapping<=0){
+      quick=false
+      const previous=history.find(id=>s.inventory[id]&&s.slots.includes(id)&&id!==s.weapon)
+      if(previous){
+        // The old item keeps its exact stock. Only an uninterrupted
+        // completion below transfers reserve and commits the visual swap.
+        cancelReload()
+        equip(previous)
+      }
     }
     if(swapping>0)return
     const weapon=s.weapon,stats=equipment[weapon],item=s.inventory[weapon]
@@ -193,6 +229,7 @@ export function playerActions(ctx){
       return
     }
     if(pressed('KeyR')&&item.reserve>0&&item.ammo<item.capacity){
+      clearPending()
       reload=stats.reload
       s.reloading=true
       s.aiming=false
@@ -200,7 +237,12 @@ export function playerActions(ctx){
       return
     }
     if(!input.fire)dry=false
-    if((input.fire||pressed('Mouse0'))&&cooldown<=0){
+    held=input.fire
+    // One fresh press can bridge the end of a cooldown. A long cooldown,
+    // empty item or interrupted action cannot store an attack.
+    if(pressed('Mouse0')&&item.ammo>0&&cooldown<=.08)tap=true
+    if((input.fire||pressed('Mouse0')||tap)&&cooldown<=0){
+      tap=false
       if(isMelee(weapon)){
         contact=stats.contact
         cooldown=stats.cadence
@@ -208,8 +250,11 @@ export function playerActions(ctx){
       }else if(item.ammo>0){
         item.ammo--
         mirror()
-        cooldown=stats.cadence
-        emit('shot',{weapon,duration:cooldown})
+        cooldown=stats.cadence-(dt<=stats.cadence?carry:0)
+        // The next eligible frame may be earlier than a full interval
+        // after quantization. Finish cosmetic lens motion before sampling.
+        s.shotWindow=cooldown
+        emit('shot',{weapon,duration:stats.cadence})
         ctx.survivors.attack(weapon)
       }else if(!dry){
         emit('empty',{weapon})
@@ -217,5 +262,5 @@ export function playerActions(ctx){
       }
     }
   }
-  return {update,collect,equip,select,interrupt}
+  return {update,collect,equip,select,interrupt,clearPending}
 }

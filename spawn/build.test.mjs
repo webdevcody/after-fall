@@ -11,9 +11,12 @@ test('build is deterministic, references exactly the shipped media, and contains
   const game = [...first.files.values()].join('\n')
   const display = first.files.get('hud.js')
   for (const item of Object.values(equipment)) {
-    assert.ok(display.includes(item.label), 'Missing HUD label ' + item.label)
+    assert.ok(!display.includes(item.label), 'Equipment in HUD module ' + item.label)
   }
-  assert.doesNotMatch(game, /['"](?:Carbine|Pistol|Scattergun|Arc thrower|Digit4|KeyQ)['"]/)
+  assert.doesNotMatch(game, /['"](?:Carbine|Pistol|Scattergun|Arc thrower|Digit4)['"]/)
+  assert.match(first.files.get('arena.js'), /['"]KeyQ['"]/)
+  assert.match(first.files.get('run.js'), /['"]KeyQ['"]/)
+  assert.doesNotMatch(first.files.get('ui.js'), /s\.(?:ammo|reserve|weapon|reloading)|AMMO COLLECTED|RELOADING/)
   assert.ok(first.assets.length >= 31)
   assert.equal(new Set(first.assets.map(file => file.cdn)).size, first.assets.length)
   for (const file of first.assets) {

@@ -25,6 +25,7 @@ try{reducedMotion=JSON.parse(localStorage.getItem(preference))??reducedMotion}ca
 const state={reducedMotion,deathElapsed:0,...playerState(),...records(),mode:'loading',muted:false,sensitivity:1}
 const input={keys:new Set(),pressed:new Set(),fire:false,aim:false,dx:0,dy:0}
 const ctx={camera,renderer,state,input,scene:null,level:null,zone:1,emit,action,damage,
+  clearPending:()=>actions?.clearPending(),
   move:(...args)=>move(ctx.level,...args),visible:(...args)=>visible(ctx.level,...args)}
 let ui,audio,render,actions,advance,spawn,worldTime=0,messageTime=0,invulnerable=0
 const control=controls(ctx)

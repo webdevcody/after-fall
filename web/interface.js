@@ -15,8 +15,8 @@ const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="tru
 const bindings = [
   ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
   ['Jump', 'Space'], ['Escape grab / pin', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
-  ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Ranged slot 1', '1'],
-  ['Ranged slot 2', '2'], ['Melee slot', '3'], ['Check status', 'Hold Tab'],
+  ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Ranged slots', '1 / 2'],
+  ['Previous weapon', 'Q'], ['Melee slot', '3'], ['Check status', 'Hold Tab'],
   ['Toggle sound', 'M'], ['Toggle HUD', 'H']
 ]
 const button = (id, label, extra = '') =>
@@ -57,13 +57,6 @@ const persistent = `
     <div class="af-indicators">
       <span class="af-torch" aria-label="Flashlight on">${icon('lamp')}</span>
       <span class="af-low" aria-label="Crouched">${icon('crouch')}</span>
-    </div>
-    <ol class="af-slots" aria-label="Weapon slots" hidden>
-      ${[1,2,3].map(n=>`<li><kbd>${n}</kbd><span></span></li>`).join('')}
-    </ol>
-    <div class="af-inventory">
-      <div class="af-reload"></div>
-      <div class="af-ammo"><span class="af-loaded"></span><span class="af-reserve"></span></div>
     </div>
   </div>
   <div class="af-grab" role="alert" aria-atomic="true" hidden>
@@ -129,11 +122,10 @@ export function createInterface(ctx) {
   const ui = Object.fromEntries([...hud.querySelectorAll('[class]')].map(el => [el.className.slice(3), el]))
   const key = ui.prompt.querySelector('kbd'), prompt = ui.prompt.querySelector('span')
   const readout = createReadout()
-  let previousSlots
   const waveBar = ui.progress.firstElementChild
   let mode, page, active, hudEnabled = true, lastPrompt, lastScore, dragHint = true
   let hitTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
-  let peek = false, ammoUntil = 0, statusUntil = 0
+  let peek = false, statusUntil = 0
   const displayKey = 'afterfall.hud.v1'
   let classic = false
   try { classic = localStorage.getItem(displayKey) === 'classic' } catch { /* Storage can be disabled in embeds. */ }
@@ -273,19 +265,16 @@ export function createInterface(ctx) {
     if (name === 'start') {
       previousBest = state.bestScore || 0
       hitTime = kick = gainTime = 0
-      ammoUntil = statusUntil = 0
+      statusUntil = 0
     }
     if (dragHint && ['grab','shot','hurt','swing','death','pause'].includes(name)) dragHint = false
     if (name === 'mute') settings()
-    if ((name === 'pickup' && data.type !== 'health') || name === 'weapon' || name === 'reloadEnd' || name === 'empty')
-      ammoUntil = state.time + 1.9
     if (name === 'hit' || name === 'kill') {
       hitTime = name === 'kill' ? .25 : .14
       ui.hit.classList.toggle('fatal', name === 'kill')
     }
     if (name === 'shot') {
       kick = .16
-      if (state.ammo <= state.capacity * .25) ammoUntil = state.time + 1.45
     }
     if (name === 'score' && data.amount > 0) {
       gain = (gainTime > 0 ? gain : 0) + data.amount
@@ -336,7 +325,7 @@ export function createInterface(ctx) {
     if (s.time >= 5.6 || document.pointerLockElement) dragHint = false
     const drag = dragHint && s.time > 2.6 && !s.prompt
     text(ui.message, s.grabbed || warning || incoming ? '' : s.message || (drag ? 'Drag to look · Click to attack' : ''))
-    show(ui.tip, ui.slots.hidden && !warning && !drag && !s.grabbed && !s.prompt && !s.message && s.time < 4.5)
+    show(ui.tip, !warning && !drag && !s.grabbed && !s.prompt && !s.message && s.time < 4.5)
   }
 
   function contextual(el, remaining) {
@@ -373,22 +362,6 @@ export function createInterface(ctx) {
     contextual(ui.round, Math.max(status, nextWave <= 4 ? nextWave : 0))
     contextual(ui.tally, Math.max(status, s.wave > 1 ? 2.6 - s.waveTime : 0))
     contextual(ui.indicators, status)
-    const picking = !view.warning?.leap && s.prompt.includes('→')
-    contextual(ui.slots, s.grabbed ? 0 : Math.max(status, view.slotTime, picking ? 1 : 0))
-    if (view.slots !== previousSlots) {
-      previousSlots = view.slots
-      for (const item of view.slots) {
-        const row = ui.slots.children[item.number - 1]
-        text(row.lastElementChild, item.label)
-        row.toggleAttribute('data-selected', item.selected)
-        row.toggleAttribute('data-held', item.held)
-        row.toggleAttribute('data-empty', !item.id)
-        row.setAttribute('aria-label', `Slot ${item.number}, ${item.label}${item.held ? ', equipped' : ''}`)
-      }
-    }
-    contextual(ui.inventory, view.melee || s.grabbed ? 0 : s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
-    ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && !view.warning?.leap &&
-      s.ammo > 0 && s.ammo <= s.capacity * .25)
     counters(s)
     notices(s, view.warning)
     show(ui.hit, classic && hitTime > 0 && !s.grabbed)
@@ -401,10 +374,6 @@ export function createInterface(ctx) {
     }
     show(ui.torch, s.flashlight)
     show(ui.low, s.crouching)
-    text(ui.loaded, s.ammo)
-    text(ui.reserve, s.reserve)
-    text(ui.reload, s.reloading && !s.grabbed ? 'Reloading' : '')
-    ui.ammo.classList.toggle('empty', !s.ammo)
   }
 
   syncMode()

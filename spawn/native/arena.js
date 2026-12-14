@@ -5,7 +5,7 @@ export const schema = {
   move: 'stick', look: 'aim', start: 'button', pause: 'button', fire: 'button', aim: 'button',
   jump: 'button', sprint: 'button', crouch: 'button', status: 'button', light: 'button',
   reload: 'button', collect: 'button', invite: 'button', alternate: 'button',
-  slot1: 'button', slot2: 'button', slot3: 'button', selectedSlot: 'u8',
+  slot1: 'button', slot2: 'button', slot3: 'button', quick: 'button', selectedSlot: 'u8',
   horizontal: 'f32', forward: 'f32', heading: 'f32', pitch: 'f32', reduced: 'bool',
   pulse: 'u32', extra: 'u32', down: 'u16', session: 'u32', heartbeat: 'u16',
   mode: ['menu', 'playing', 'paused', 'dead'], health: 'f32', ammo: 'u8', aiming: 'bool',
@@ -20,5 +20,6 @@ export const starts = {
   jump: ['Space', 'PadA'], sprint: ['ShiftLeft', 'ShiftRight', 'PadL3'],
   crouch: ['KeyC', 'ControlLeft', 'ControlRight', 'PadB'], status: 'KeyH',
   light: ['KeyF', 'PadUp'], reload: ['KeyR', 'PadX'], collect: ['KeyE', 'PadY'],
-  slot1: ['Digit1', 'PadLB'], slot2: ['Digit2', 'PadRB'], slot3: ['Digit3', 'PadRight']
+  slot1: ['Digit1', 'PadLB'], slot2: ['Digit2', 'PadRB'], slot3: ['Digit3', 'PadRight'],
+  quick: ['KeyQ', 'PadLeft']
 }

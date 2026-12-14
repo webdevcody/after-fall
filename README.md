@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL Vite prints. Click **Start run** to enable game audio and mouse look. If an embedded browser blocks pointer lock, drag to look, click to attack or use the arrow keys.
+Open the local URL Vite prints. Click **Start run** to enable game audio and mouse look. If an embedded browser blocks pointer lock, drag to look or use the arrow keys. In this mode, tap to attack or hold the mouse still briefly for sustained attacks.
 
 | Action | Control |
 | --- | --- |
@@ -24,6 +24,7 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | Jump or shove | Space |
 | Attack, aim, reload | Left click, hold right click or Option/Alt or Z, R |
 | Equipment | 1 or 2 for either gun, 3 for melee |
+| Switch to the previous equipped item | Q |
 | Collect supplies | E |
 | Flashlight, sound, HUD | F, M, H |
 | Check status | Hold Tab |
@@ -40,7 +41,7 @@ From wave 5, watch the roofline for leapers. They climb up from the street and p
 ## Stay alive
 
 - You start with an empty first slot, a Glock in slot 2 and a knife in slot 3. Either of the first two slots can hold any gun, including the Shotgun, M4A1, AK-47 and Desert Eagle. Find a sword or sledgehammer to replace the knife.
-- Walk up to a case and check the prompt before pressing **E**. Your first gun pickup fills the empty slot. With both slots full, press **1** or **2** to choose what to replace. While holding melee, the last selected gun slot is used. Your old item stays on the case until someone takes it or the original pickup returns.
+- Press **E** at a case to interact. The HUD leaves equipment and ammunition off-screen in both modes. **Q** toggles the last two equipped items, including melee. Empty slot selections do not change this history. A valid quick switch cancels a reload without transferring any ammunition. Your first gun pickup fills the empty slot. With both slots full, press **1** or **2** to choose what to replace. While holding melee, the last selected gun slot is used. Your old item stays on the case until someone takes it or the original pickup returns.
 - An ammo case supplies both guns. Ammo, medical kits and equipment return after 22, 36 and 42 seconds respectively.
 - Every wave lasts 45 seconds. The arrival rate climbs during each wave and each new wave starts at a higher rate than the previous one started. Infected carry over. The next wave begins on the clock even when the street is crowded.
 - Up to 22 infected can be active. At capacity the game can recycle distant, unseen pursuers into new approaches. If none can be moved safely, it keeps only one pending arrival.

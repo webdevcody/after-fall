@@ -15,9 +15,16 @@ export function controls(ctx){
     input.aim=keys.has('AltLeft')||keys.has('AltRight')||keys.has('KeyZ')||keys.has('Mouse2')
   }
 
-  let pendingClick=false,drag=0
+  let pendingClick=false,drag=0,hold=0
+  function cancelPointer(){
+    pendingClick=input.fire=false
+    pressed.delete('Mouse0')
+    keys.delete('Mouse2')
+    syncAim()
+    ctx.clearPending?.()
+  }
   function clear(){
-    pendingClick=false
+    cancelPointer()
     pressed.clear()
     keys.clear()
     input.dx=input.dy=0
@@ -58,7 +65,7 @@ export function controls(ctx){
     if(!playing())return
     if(e.code==='KeyM'&&!e.repeat)action('mute')
     if(e.altKey||e.code==='Space'||e.code.startsWith('Arrow')||e.ctrlKey)e.preventDefault()
-    if(!e.repeat)pressed.add(e.code)
+    if(!e.repeat&&!keys.has(e.code))pressed.add(e.code)
     keys.add(e.code)
   })
   addEventListener('keyup',e=>{
@@ -70,7 +77,7 @@ export function controls(ctx){
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
     if(!playing())return
-    if(e.button===0){
+    if(e.button===0&&!state.grabbed){
       if(document.pointerLockElement===canvas){
         pressed.add('Mouse0')
         input.fire=true
@@ -78,14 +85,21 @@ export function controls(ctx){
         // Embedded browsers may deny pointer lock. Dragging to look must
         // remain possible without spending ammunition.
         pendingClick=true
-        drag=0
+        drag=hold=0
       }
     }
     if(e.button===2){keys.add('Mouse2');syncAim()}
   })
+  // Chrome can keep delivering captured moves with negative coordinates
+  // and report HTML as the mouseout target when leaving the viewport.
+  const outside=e=>e.clientX<0||e.clientY<0||e.clientX>=globalThis.innerWidth||e.clientY>=globalThis.innerHeight
+  addEventListener('pointercancel',cancelPointer)
+  addEventListener('mouseout',e=>{
+    if(document.pointerLockElement!==canvas&&(!e.relatedTarget||outside(e)))cancelPointer()
+  })
   addEventListener('mouseup',e=>{
     if(e.button===0){
-      if(pendingClick&&drag<5&&playing())pressed.add('Mouse0')
+      if(pendingClick&&drag<5&&playing()&&!state.grabbed)pressed.add('Mouse0')
       pendingClick=false
       input.fire=false
     }
@@ -93,6 +107,7 @@ export function controls(ctx){
   })
   addEventListener('mousemove',e=>{
     if(!playing())return
+    if(document.pointerLockElement!==canvas&&outside(e))return cancelPointer()
     if(pendingClick)drag+=Math.hypot(e.movementX,e.movementY)
     if(document.pointerLockElement===canvas||e.buttons)look(e.movementX,e.movementY)
   })
@@ -128,6 +143,14 @@ export function controls(ctx){
     camera.updateProjectionMatrix()
   }
   function update(dt){
+    // Without lock, an early drag owns this gesture. A stationary hold
+    // begins continuous fire and consumes the click before mouseup.
+    if(state.grabbed)pendingClick=false
+    if(pendingClick&&drag<5&&(hold+=dt)>=.15){
+      pendingClick=false
+      input.fire=true
+      pressed.add('Mouse0')
+    }
     syncAim()
     const pos=camera.position
     camera.rotation.x-=addedPitch

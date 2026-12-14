@@ -5,7 +5,7 @@ import { equipment, pickupPrompt } from '../run.js'
 // so fixed slots do not need per-frame JSON or separate enemy RPCs.
 export const colors = ['blue', 'amber', 'green', 'pink']
 export const buttons = ['start', 'pause', 'fire', 'aim', 'jump', 'sprint', 'crouch', 'light', 'reload',
-  'collect', 'slot1', 'slot2', 'slot3']
+  'collect', 'slot1', 'slot2', 'slot3', 'quick']
 const modes = ['menu', 'playing', 'paused', 'dead']
 const items = ['pistol', 'knife', 'scatter', 'carbine', 'ak', 'deagle', 'sword', 'sledge']
 export const stockTypes = ['', 'health', 'ammo', ...items]
@@ -37,10 +37,16 @@ export const enemyStride = 36
 // snapshots is still observed once, and a held button cannot repeat a shove.
 export function sample(panel, signal) {
   let pulse = panel.pulse, extra = panel.extra, down = 0
+  // Never carry an action from a menu or a pause/resume click into play.
+  const blocked = signal.playing === false || signal.pause || panel.pause?.pressed
   for (let i = 0; i < buttons.length; i++) {
     const key = buttons[i], button = panel[key]
+    if (!button || (blocked && key !== 'start' && key !== 'pause')) continue
     if (button.held || signal.held[key] || key === 'aim' && panel.alternate.held) down |= 1 << i
     if (!button.pressed && !signal[key]) continue
+    // A fresh tap which already ended still has a press edge. Ignore key
+    // repeats while held, even when they arrive after the swap completes.
+    if (key === 'quick' && button.held && (panel.down & (1 << i))) continue
     const shift = i % 8 * 4
     let word = i < 8 ? pulse : extra
     word = (word & ~(15 << shift)) | ((((word >>> shift) + 1) & 15) << shift)
@@ -62,13 +68,13 @@ export function command(panel, member) {
   const stale = member.age > .6
   for (let i = 0; i < buttons.length; i++) {
     const delta = i < 8 ? panel.pulse ^ member.pulse : panel.extra ^ member.extra
-    pressed[buttons[i]] = !!((delta >>> (i % 8 * 4)) & 15)
-    held[buttons[i]] = !stale && !!(panel.down & (1 << i))
+    pressed[buttons[i]] = !stale && !!((delta >>> (i % 8 * 4)) & 15)
+    held[buttons[i]] = !stale && buttons[i] !== 'quick' && !!(panel.down & (1 << i))
   }
   member.pulse = panel.pulse
   member.extra = panel.extra
   return {
-    pressed, held, seat: member.seat,
+    pressed, held, stale, seat: member.seat,
     axes: { moveX: stale ? 0 : bound(panel.horizontal, 1), moveZ: stale ? 0 : bound(panel.forward, 1) },
     yaw: bound(panel.heading, 100000), pitch: bound(panel.pitch, 1.48),
     reducedMotion: panel.reduced, bestWave: panel.bestWave, bestScore: panel.bestScore

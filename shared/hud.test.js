@@ -7,36 +7,20 @@ const spawn=()=>({
   selectedSlot:2,weapon:'pistol',x:7,z:12
 })
 
-test('reserving an empty slot preserves the equipped weapon and reveals the change briefly',()=>{
+test('no readout exposes gear or inventory, even on changes',()=>{
   const hud=createReadout(), s=spawn()
-  const start=hud.update(s)
-  assert.equal(start.slotTime,0)
-  assert.equal(start.slots[0].label,'Empty')
-  assert.equal(start.slots[1].label,'Glock')
-  assert.ok(!start.melee)
-  s.selectedSlot=1
-  const reserved=hud.update(s)
-  assert.equal(reserved.held,2)
-  assert.equal(reserved.slots[0].label,'Reserved')
-  assert.ok(reserved.slots[0].selected && !reserved.slots[0].held)
-  assert.ok(reserved.slots[1].held)
-  assert.ok(reserved.slotTime>1)
-  s.time+=2
-  assert.equal(hud.update(s).slotTime,0)
-  s.weapon=s.slots[0]='carbine'
-  assert.equal(hud.update(s).slots[0].label,'M4A1')
-  s.weapon=s.slots[0]='deagle'
-  assert.equal(hud.update(s).slots[0].label,'Desert Eagle')
-  s.weapon=s.slots[0]='ak'
-  assert.equal(hud.update(s).slots[0].label,'AK-47')
-  s.slots[1]='scatter'
-  s.weapon=s.slots[2]='sledge'
-  s.selectedSlot=3
-  const melee=hud.update(s)
-  assert.ok(melee.melee)
-  assert.deepEqual(melee.slots.map(item=>item.label),['AK-47','Shotgun','Sledgehammer'])
-  s.grabbed=true
-  assert.equal(hud.update(s).slotTime,0)
+  for(const weapon of ['pistol','carbine','sword','deagle','ak','scatter']){
+    s.weapon=weapon
+    s.slots=[weapon,'pistol','sword']
+    s.selectedSlot=1
+    s.reloading=true
+    s.ammo=0
+    for(const cue of ['weapon','reload','empty','pickup','shot']){
+      hud.event(s,cue)
+      assert.deepEqual(hud.update(s),{warning:null,escapeCue:null})
+      s.time+=.1
+    }
+  }
 })
 
 test('touch switching uses occupied slots and wraps from melee',()=>{

@@ -56,7 +56,7 @@ test('server snapshots preserve slots, partial magazines, notices and distinct s
     assert.ok(!buffer.subarray(index * seatStride, (index + 1) * seatStride).includes(-777))
   }
   assert.ok(buffer.every(Number.isFinite))
-  assert.ok(readSeat(buffer, 2, {}).prompt.includes('Replace Shotgun'))
+  assert.equal(readSeat(buffer, 2, {}).prompt, 'E · Interact')
 })
 
 test('paint shares the existing flag channel without changing older clients or adjacent seats', () => {
@@ -123,7 +123,7 @@ test('three slot bindings survive rapid press/release and counter rollover witho
   const owner = { seat: 0, pulse: 0, extra: 0, age: 0 }
   for (const key of buttons) panel[key] = {}
   const assignments = Object.values(starts).flat()
-  assert.ok(!assignments.includes('KeyQ') && !assignments.includes('Digit4'))
+  assert.ok(starts.quick.includes('KeyQ') && !assignments.includes('Digit4'))
   assert.ok(!buttons.includes('cycle'))
   for (let index = 1; index <= 3; index++) {
     const key = 'slot' + index
@@ -142,6 +142,44 @@ test('three slot bindings survive rapid press/release and counter rollover witho
   assert.ok(command(panel, owner).held.fire)
   owner.age = .7
   assert.equal(command(panel, owner).held.fire, false)
+})
+
+test('a quick press persists between room ticks, never auto-repeats and clears outside a run', () => {
+  const panel = { pulse:0, extra:0, move:{}, look:{}, alternate:{} }
+  const owner = { seat:0, pulse:0, extra:0, age:0 }
+  for (const key of buttons) panel[key] = {}
+  const key = (pressed, held, playing=true) => {
+    panel.quick = { pressed, held }
+    sample(panel, { held:{}, playing })
+  }
+  const read = () => command(panel, owner)
+  key(true, true, false)
+  key(false, false)
+  assert.equal(read().pressed.quick, false)
+  for (let i=0; i<20; i++) {
+    key(true,true)
+    key(false,false)
+    const action=read()
+    assert.deepEqual(buttons.filter(b=>action.pressed[b]), ['quick'])
+    assert.equal(action.held.quick,false)
+    assert.equal(read().pressed.quick,false)
+  }
+  key(true,true)
+  assert.equal(read().pressed.quick,true)
+  for (let i=0; i<80; i++) {
+    key(i%7===0,true)
+    assert.equal(read().pressed.quick,false)
+  }
+  key(false,false)
+  key(true,false)
+  owner.age=.7
+  assert.equal(read().pressed.quick,false)
+  owner.age=0
+  assert.equal(read().pressed.quick,false)
+  // A single frame can contain both edges of a very short click.
+  key(true,false)
+  assert.equal(read().pressed.quick,true)
+  assert.equal(read().pressed.quick,false)
 })
 
 test('a leaper and a pinned player round trip without changing the fixed snapshot layout', () => {

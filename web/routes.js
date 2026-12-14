@@ -1,4 +1,4 @@
-import { equipment, isMelee, pickupPrompt, resetPickup, syncPickup } from '../shared/campaign.js'
+import { isMelee, pickupPrompt, resetPickup, syncPickup } from '../shared/campaign.js'
 import { updatePickupModel } from './pickup-models.js'
 
 export function resetSupplies(items, visible) {
@@ -37,15 +37,7 @@ export function supplies(ctx, actions, items) {
         emit('pickup', { type, amount, refill })
         s.prompt = ''
         if (type === 'health') return 'Medical kit used'
-        if (type === 'ammo') return 'Ammo +' + amount
-        const label = equipment[type].label
-        return refill ? label + ' ammo +' + amount : label + ' acquired'
       }
-      if (equipment[type] && !refill) return s.reloading ? 'Finish reloading' : 'Finish switching first'
-      return 'Supplies full'
     }
-  }
-  if (!s.prompt && !isMelee(s.weapon) && !s.ammo && !s.reloading) {
-    s.prompt = s.reserve ? 'R · Reload' : '3 · Melee'
   }
 }

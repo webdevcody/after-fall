@@ -12,7 +12,7 @@ import { insertBits } from '../shared/reload-motion.js'
 const { sin, cos, min, max, hypot, exp, atan2 } = Math
 const keys = {
   light: 'KeyF', reload: 'KeyR', fire: 'Mouse0',
-  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3'
+  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', quick: 'KeyQ'
 }
 const damp = (a, b, k, dt) => b + (a - b) * exp(-k * dt)
 const axis = n => Number.isFinite(n) ? max(-1, min(1, n)) : 0
@@ -271,8 +271,9 @@ export function createSeat(id, seat, initial, { level, clear, supplies, enemies,
     }
   }
 
-  function update(dt, { axes = {}, held = {}, pressed = {}, yaw, pitch } = {}) {
+  function update(dt, { axes = {}, held = {}, pressed = {}, yaw, pitch, stale } = {}) {
     if (s.mode !== 'playing') return
+    if (stale) actions.clearPending()
     const manual = (Number.isFinite(pitch) && Math.abs(pitch - camera.basePitch) > .00001)
       || held.fire || held.aim || pressed.fire
     if (!holder) {

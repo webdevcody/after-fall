@@ -54,9 +54,11 @@ export function carriage(){
     age+=dt
     const pulse=response[s.weapon]
     let lift=0
-    if(pulse&&age<pulse[1]&&!s.reducedMotion&&!s.grabbed&&!s.pinned){
-      const t=age/pulse[1],attack=clamp(t*3.6,0,1)
-      lift=pulse[0]*attack*(2-attack)*(1-t*t)**3*(s.aiming?.72:1)
+    const end=pulse&&Math.min(pulse[1],s.shotWindow??Infinity)
+    if(pulse&&age+1e-8<end&&!s.reducedMotion&&!s.grabbed&&!s.pinned){
+      const t=age/end,attack=clamp(t*3.6,0,1)
+      const decay=end<.09?1-t*t*t:1-t*t
+      lift=pulse[0]*attack*(2-attack)*decay**3*(s.aiming?.72:1)
     }
     s.shotLift=lift
     kick=damp(kick,0,11,dt)

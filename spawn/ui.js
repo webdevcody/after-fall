@@ -7,7 +7,7 @@ const readout = createReadout()
 const plates = {}
 const off = 'display:none;pointer-events:none;'
 let frame = 0, previous = '', kit = false, sprint = false, crouch = false
-let score = 0, kills = 0, scoreUntil = 0, ammoUntil = 0, reserve = 0
+let score = 0, kills = 0, scoreUntil = 0
 let classic = false, controlsOpen = false, gain = 0
 
 function box(id, text, style, interactive = false) {
@@ -179,13 +179,13 @@ function screen(s,buttons,signals,touch,x,y,w,h) {
   const tips = []
   if ((paused || controlsOpen) && !touch) {
     tips.push(label(buttons,'move','WASD')+'  MOVE   ·   '+label(buttons,'sprint','Shift')+'  SPRINT   ·   '+label(buttons,'light','F')+'  LIGHT')
-    tips.push(label(buttons,'fire','LMB')+'  ATTACK   ·   '+label(buttons,'reload','R')+'  RELOAD')
+    tips.push(label(buttons,'fire','LMB')+'  ATTACK   ·   '+label(buttons,'reload','R')+'  RELOAD   ·   '+label(buttons,'quick','Q')+'  PREVIOUS')
     tips.push(label(buttons,'aim','RMB')+' / OPTION / ALT / '+label(buttons,'alternate','Z')+'  AIM')
     tips.push(label(buttons,'jump','Space')+'  JUMP / ESCAPE   ·   '+label(buttons,'collect','E')+'  PICK UP')
     tips.push(label(buttons,'slot1','1')+' / '+label(buttons,'slot2','2')+'  RANGED   ·   '+label(buttons,'slot3','3')+'  MELEE')
     tips.push(label(buttons,'crouch','C')+'  CROUCH   ·   HOLD '+label(buttons,'status','H')+'  STATUS   ·   '+label(buttons,'pause','P')+'  MENU')
   } else if ((paused || controlsOpen) && touch) {
-    tips.push('DRAG TO LOOK    /    HOLD FIRE')
+    tips.push('DRAG TO LOOK    /    HOLD ATTACK')
     tips.push('OPEN KIT FOR STATUS AND MENU')
   }
 
@@ -255,12 +255,12 @@ function screen(s,buttons,signals,touch,x,y,w,h) {
 }
 // Two rows stay out of the left stick and fit a short landscape viewport.
 // The kit swaps the command set in place, never covering the viewfinder.
-function touchpad(s,signals,melee) {
+function touchpad(s,signals) {
   const take = s.prompt?.startsWith('E · ')
   const controls = kit
     ? [['back','BACK'],['light','LIGHT'],['pause','MENU'],['run','RUN'],['low','LOW'],['reload','LOAD']]
     : [['kit','KIT'],['aim','AIM'],take?['collect','TAKE']:['reload','LOAD'],
-       ['slot'+nextSlot(s),'SWAP'],['jump','JUMP'],['fire',melee?'HIT':'FIRE']]
+       ['slot'+nextSlot(s),'SWAP'],['jump','JUMP'],['fire','ATTACK']]
   const positions = [108,56,0]
   for (let i=0; i<controls.length; i++) {
     const [action,caption] = controls[i]
@@ -270,6 +270,7 @@ function touchpad(s,signals,melee) {
     const style = 'position:absolute;right:calc(env(safe-area-inset-right) + '+right+'px);'
       + 'bottom:calc(env(safe-area-inset-bottom) + '+bottom+'px);'
       + size(i%3===2?52:48,i<3?48:56) + middle + font(14,big||active?ink:paper)
+      + (big?'letter-spacing:-.6px;':'')
       + 'border:1px solid ' + (big||active?amber:paper) + ';'
       + (big||active?'background:'+amber+';':backing)
       + '&:active { background:'+paper+';color:'+ink+' }'
@@ -295,7 +296,7 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   const meter = Math.round(base*1.75)
   const width = Math.min(Math.round(base*10),w*.43)
   const next = Math.ceil(Math.max(0,s.waveDuration - s.waveTime))
-  const {melee,slots,warning,slotTime,escapeCue} = view
+  const {warning,escapeCue} = view
   const shared = s.teamSize>1
   if (score<s.score && (!shared || s.kills>kills)) {
     gain=(s.time<scoreUntil-.65 ? gain : 0) + s.score-score
@@ -303,7 +304,6 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
   }
   score=s.score
   kills=s.kills
-  if (reserve !== s.reserve) { reserve=s.reserve; ammoUntil=s.time+1.6 }
   const status = !s.grabbed && (classic || buttons.status?.held || (touch && kit))
   const showSquad = status && shared && s.roster?.length
   const squadWidth = Math.min(230,touch?(right-left)*.5-5:right-left-width-8)
@@ -356,38 +356,6 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
     const style = face(base*(replaceScore?1:1.24),attack?red:warning || boss || s.wave===2?amber:paper)
     box('arrival',title,banner+style+(warning?backing:shadow)+fade(attack?1:warning?warning.until-s.time:1.85-s.waveTime))
   }
-  const statusY = touch ? top+2*meter+4 : y+h-edge-meter
-  const ammoLeft = Math.max(ammoUntil-s.time,1.6-(s.time-s.weaponAt),
-    !melee && s.ammo<=s.capacity*.25 ? 1.45-(s.time-s.shotAt) : 0)
-  const showAmmo = !s.grabbed && !melee && (status || s.reloading || ammoLeft>0)
-  const picking = !warning?.leap && s.prompt?.includes('→')
-  const showSlots = !s.grabbed && (status || slotTime>0 || picking)
-  if (showAmmo) {
-    const ammo = s.reloading?'RELOADING':s.ammo+' / '+s.reserve
-    const glance = !status && !touch && !s.prompt && !showSlots && !warning?.leap
-    const bw = glance ? base*(s.reloading?8:6) : width
-    const position = glance ? at(x+w*.61-bw*.5,y+h*.81) : at(right-width,compact?squadY:statusY)
-    box('ammo',ammo,position+size(bw,compact?row:meter)+(glance?middle+backing:alignRight+shadow)
-      +font(base,amber)+(status||s.reloading?'':fade(ammoLeft)))
-  }
-  const slotRow = compact ? 17 : Math.round(base*1.58)
-  const slotTop = (compact?squadY:statusY)+(showAmmo?(compact?row:meter):0)
-  if (showSlots) {
-    const stacked = touch || w<775
-    const bw = stacked ? Math.min(174,(w-2*edge)/2-3) : Math.min(base*10.5,(w-width*2-2*edge-24)/3)
-    const sx = touch ? right-bw : stacked ? left : x+w*.5-bw*1.5-4
-    const sy = touch ? slotTop : y+h-edge-(stacked ? 3*slotRow : meter)
-    const opacity = status || picking ? '' : fade(slotTime)
-    for (const item of slots) {
-      const n = item.number, key = touch ? n : label(buttons,'slot'+n,n)
-      const pos = at(sx+(stacked?0:(n-1)*(bw+4)),sy+(stacked?(n-1)*slotRow:0))
-      const tint = item.selected || item.held ? amber : item.id ? paper : '#c4c3b8'
-      const name = key+'   '+item.label.toUpperCase()
-      const style = size(bw,slotRow-1)+face(base,tint)+middle+backing+opacity
-      const line = item.held ? 'solid' : 'dashed'
-      box('slot'+n,name,pos+style+(item.held||item.selected?'border-left:3px '+line+' '+amber+';':''))
-    }
-  }
   if (escapeCue) {
     kit=false
     const key = label(buttons,'jump','Space')
@@ -404,36 +372,31 @@ function gameplay(s,buttons,signals,touch,x,y,w,h,view) {
     if (shove?.pressed) signals.jump=true
     return
   }
-  if (touch) touchpad(s,signals,melee)
+  if (touch) touchpad(s,signals)
   let message = ''
   if (warning?.leap) {
     message=warning.text.toUpperCase()
   } else if (s.prompt?.startsWith('E · ')) {
-    message=(touch?'TAKE':label(buttons,'collect','E'))+'  /  '+s.prompt.slice(4).toUpperCase()
-  } else if (!melee && s.ammo===0 && !s.reloading) {
-    message=s.reserve ? (touch?'LOAD':label(buttons,'reload','R')+'  /  RELOAD')
-      : (touch?'SWAP':label(buttons,'slot3','3')+'  /  MELEE')
-  } else if (s.message) message=s.message.toUpperCase()
-  else if (s.time-s.pickupAt<1.3) {
-    if (s.pickupType==='health') message='MEDICAL KIT USED'
-    if (s.pickupType==='ammo') message='AMMO COLLECTED'
-  }
+    // Keep the interaction available without naming the item or slot.
+    // Never echo legacy prompts from an older room into gameplay.
+    if (!touch) message=label(buttons,'collect','E')+'  /  '+(s.promptType==='health'?'MEDICAL KIT':'INTERACT')
+  } else if (s.time-s.pickupAt<1.3 && s.pickupType==='health') message='MEDICAL KIT USED'
   if (message) {
     const bw=Math.min(w-24,base*Math.max(6,message.length*.58+1.6))
-    let px=x+(w-bw)/2, py=Math.min(y+h*.72,y+h-edge-3*slotRow-meter-4)
+    let px=x+(w-bw)/2, py=Math.min(y+h*.72,y+h-edge-meter-4)
     if (touch && warning?.leap) {
       // Keep the approach visible above the reticle, clear of the thumb pad.
       py=y+h*.68
       if (py+meter>y+h-120) px=Math.min(px,x+w-bw-166)
     } else if (touch) {
-      py=Math.max(showSquad?squadY+4*row:0,showSlots?slotTop+3*slotRow:top+3*meter)+5
+      py=Math.max(showSquad?squadY+4*row:0,top+3*meter)+5
     }
     box('prompt',message,at(px,py)+size(bw,meter)+middle+face(base+1,warning?.leap?red:amber)+backing)
   }
 }
 
 export function hud(s,buttons,enemies) {
-  const signals = {held:{}}
+  const signals = {held:{},playing:s.mode==='playing'}
   const [x,y,w,h] = canvas.safeArea
   const touch = !!pointer.touch
   const view = readout.update(s,enemies,buttons.jump?.held)
@@ -444,8 +407,7 @@ export function hud(s,buttons,enemies) {
     if (s.mode==='playing') {
       score=s.score
       kills=s.kills
-      reserve=s.reserve
-      scoreUntil=ammoUntil=gain=0
+      scoreUntil=gain=0
     }
   }
   if (s.mode==='playing') gameplay(s,buttons,signals,touch,x,y,w,h,view)
