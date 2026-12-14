@@ -10,6 +10,11 @@ export function controls(ctx){
   const down=key=>Number(keys.has(key))
   const playing=()=>state.mode==='playing'
 
+  const aimKeys=new Set(['AltLeft','AltRight','KeyZ','Mouse2'])
+  function syncAim(){
+    input.aim=keys.has('AltLeft')||keys.has('AltRight')||keys.has('KeyZ')||keys.has('Mouse2')
+  }
+
   let pendingClick=false,drag=0
   function clear(){
     pendingClick=false
@@ -34,7 +39,15 @@ export function controls(ctx){
   addEventListener('pointerdown',unlock,true)
   addEventListener('keydown',unlock,true)
   addEventListener('keydown',e=>{
-    if(e.defaultPrevented||e.metaKey||e.altKey)return
+    if(e.defaultPrevented||e.metaKey)return
+    if(playing()&&aimKeys.has(e.code)){
+      e.preventDefault()
+      if(!e.repeat)keys.add(e.code)
+      syncAim()
+      return
+    }
+    // Keep browser and OS shortcuts available outside the active game.
+    if(e.altKey&&!keys.has('AltLeft')&&!keys.has('AltRight'))return
     if(e.code==='Escape'&&!e.repeat){
       if(playing())action('pause')
       else if(state.mode==='paused')action('resume')
@@ -42,11 +55,16 @@ export function controls(ctx){
     }
     if(!playing())return
     if(e.code==='KeyM'&&!e.repeat)action('mute')
-    if(e.code==='Space'||e.code.startsWith('Arrow')||e.ctrlKey)e.preventDefault()
+    if(e.altKey||e.code==='Space'||e.code.startsWith('Arrow')||e.ctrlKey)e.preventDefault()
     if(!e.repeat)pressed.add(e.code)
     keys.add(e.code)
   })
-  addEventListener('keyup',e=>keys.delete(e.code))
+  addEventListener('keyup',e=>{
+    if(keys.delete(e.code)&&aimKeys.has(e.code)){
+      if(playing())e.preventDefault()
+      syncAim()
+    }
+  })
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
     if(!playing())return
@@ -61,7 +79,7 @@ export function controls(ctx){
         drag=0
       }
     }
-    if(e.button===2)input.aim=true
+    if(e.button===2){keys.add('Mouse2');syncAim()}
   })
   addEventListener('mouseup',e=>{
     if(e.button===0){
@@ -69,7 +87,7 @@ export function controls(ctx){
       pendingClick=false
       input.fire=false
     }
-    if(e.button===2)input.aim=false
+    if(e.button===2){keys.delete('Mouse2');syncAim()}
   })
   addEventListener('mousemove',e=>{
     if(!playing())return
@@ -107,6 +125,7 @@ export function controls(ctx){
     camera.updateProjectionMatrix()
   }
   function update(dt){
+    syncAim()
     const pos=camera.position
     camera.rotation.x-=addedPitch
     look((down('ArrowRight')-down('ArrowLeft'))*dt*670,(down('ArrowDown')-down('ArrowUp'))*dt*670)

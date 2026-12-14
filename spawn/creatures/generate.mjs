@@ -9,6 +9,7 @@ import { motionDriver } from '../../shared/actors/infected-motion.js'
 import { createBodyPhysics } from '../../shared/actors/body-physics.js'
 import { recordCrawl } from './crawl.mjs'
 import { parts as addParts } from './parts.mjs'
+import { variants } from './variants.mjs'
 
 const loader = new GLTFLoader().register(()=>({name:'NoTextures',loadTexture:async()=>null}))
 const flat = {height:()=>0,walls:[],obstacles:[]}
@@ -211,6 +212,26 @@ async function generate(name) {
   }
   addParts(doc,source,append)
   const mutant=name==='mutant'
+  variants(doc,source,append,mutant)
+  function take(name,frames,times) {
+    const input=add(times,'SCALAR',frames.length)
+    const anim={name,channels:[],samplers:[]}
+    for(const {target} of doc.animations[0].channels) {
+      const k=doc.nodes[target.node].name
+      const rotation=target.path==='rotation'
+      const data=[]
+      let previous
+      for(const frame of frames) {
+        const value=rotation?frame[k].q:frame[k].p
+        if(rotation&&previous&&previous.dot(value)<0)value.set(-value.x,-value.y,-value.z,-value.w)
+        data.push(...value.toArray())
+        previous=value
+      }
+      anim.channels.push({sampler:anim.samplers.length,target})
+      anim.samplers.push({input,output:add(data,rotation?'VEC4':'VEC3',frames.length)})
+    }
+    doc.animations.push(anim)
+  }
   const upright={reach:1.15,grab:1.15,shove:.97,collapse:2.3}
   const prone={buckle:.87,crawl:mutant ? 1.08 : 1.43,snatch:1.15,struggle:1.15,retreat:.97,sprawl:2.3}
   for(const [action,duration] of Object.entries({...upright,...prone})) {
@@ -218,23 +239,14 @@ async function generate(name) {
       const frames=action in prone ? recordCrawl(actorRig(source,mutant,id),id,action,duration) :
         record(source,mutant,id,action,duration)
       const n=frames.length,last=Math.round(duration*60)
-      const input=add(frames.map((_,i)=>i===n-1?duration:duration*2*i/last),'SCALAR',n)
-      const anim={name:action+(id?'2':''),channels:[],samplers:[]}
-      for(const {target} of doc.animations[0].channels) {
-        const k=doc.nodes[target.node].name
-        const rotation=target.path==='rotation'
-        const data=[]
-        let previous
-        for(const frame of frames) {
-          const value=rotation?frame[k].q:frame[k].p
-          if(rotation&&previous&&previous.dot(value)<0)value.set(-value.x,-value.y,-value.z,-value.w)
-          data.push(...value.toArray())
-          previous=value
-        }
-        anim.channels.push({sampler:anim.samplers.length,target})
-        anim.samplers.push({input,output:add(data,rotation?'VEC4':'VEC3',n)})
+      const suffix=id?'2':''
+      take(action+suffix,frames,frames.map((_,i)=>i===n-1?duration:duration*2*i/last))
+      if(action==='collapse'||action==='sprawl') {
+        // Spawn can repeat stored motion. Give a settled body a constant
+        // take containing every final transform, including the pelvis.
+        const rest=action==='collapse' ? 'rest' : 'prone'
+        take(rest+suffix,[frames.at(-1),frames.at(-1)],[0,1])
       }
-      doc.animations.push(anim)
     }
   }
   const bin=Buffer.concat(parts)

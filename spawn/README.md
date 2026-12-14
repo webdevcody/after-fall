@@ -2,6 +2,14 @@
 
 [Play the developer build](https://www.spawn.co/@webdevcody/afterfall@dev). This is a native Spawn 7 core 2 implementation of the Hollow Creek arena. For independent self-hosting, follow the [web build instructions](../README.md). The web app runs without Spawn access or editor credentials.
 
+## Play together
+
+Each room supports one to four players. Press Enter to start a run or join the wave already in progress. To bring friends to the same room, use **Invite** or press **I** on the title screen or in the pause menu. Choose friends in the Spawn panel. They join your room and can press Enter when ready. A full room has no free seat.
+
+The room owns enemies, attacks, the wave clock, score and supply cooldowns. Each survivor has their own movement, view, equipment, health and kill count. A teammate who goes down returns after ten seconds if the squad holds out. After a wipe, press Enter for a new run. Pause stops a solo run. With teammates, the options screen leaves the action running.
+
+Move with WASD, sprint with Shift, crouch with C or Ctrl and jump with Space. Press Space once to escape a grab. Attack with the primary mouse button. Hold either Option/Alt key, Z or the secondary mouse button to aim. E collects, F toggles the light, R reloads, Q or 1–4 selects equipment, P pauses and H shows status. Damage reddens the screen and speeds up the heartbeat. Find cover to recover.
+
 ## Development workflow
 
 Start from the repository root with Git, Node 22 or later and `npm ci`. GitHub holds both targets. Spawn maintains a separate project history. A GitHub merge leaves the saved developer world unchanged until an editor runs a sync.
@@ -12,7 +20,7 @@ Start from the repository root with Git, Node 22 or later and `npm ci`. GitHub h
 | `npm run spawn -- plan` | Validates scripts, media, imports and content hashes offline. |
 | `npm run spawn -- status` | Checks editor access, prints the full Spawn main revision and lists proposed changes. |
 | `npm run spawn -- sync <reviewed-main-revision>` | Uploads changed media and fast-forwards the dedicated developer world. Use the complete revision from status after reviewing the changes. People in the build room see this update. |
-| `npm run spawn -- verify` | Runs the saved developer build in an isolated Spawn session and checks menu, wave onset, attack, reload, pause, grab and one-press escape. |
+| `npm run spawn -- verify` | Runs the saved developer build in an isolated Spawn session and checks room admission, wave onset, held aim bindings, attack, reload, pause, and the first enemy contact. |
 
 Remote commands require [project editor access](https://www.spawn.co/@webdevcody/afterfall/code) linked to the creator. Follow the invitation using the [official Spawn client](https://www.spawn.co/llms.txt). Keep its owner-only credential in `~/.spawn/token` (mode 0600), a private file named by `SPAWN_TOKEN_FILE`, or a secure `SPAWN_TOKEN` environment variable. Keep invitation codes and tokens out of commands, logs, source, screenshots and chat.
 
@@ -34,7 +42,7 @@ Run `npm run test:spawn` from the repository root to check the adapter and expor
 
 The web renderer uses Three.js and live skeletal constraints. Spawn draws the exported rig clips and handles detachments with material slots, motion-driven poses and separate fragments. Its WebGPU post-processing and shadows run independently. Embedded textures can finish streaming after geometry appears. The Spawn editor rail belongs to the platform.
 
-Press Enter to start or retry, P to pause and hold H for status. Move with WASD, Shift, C or Ctrl and Space. A single Space press breaks a grab. E collects, F toggles the light, R reloads and Q or 1–4 selects equipment. Mouse buttons attack and aim.
+The native room uses one server-owned [matchState](native/matchState.js) and one [arena input panel](native/arena.js) per player. [run.js](run.js) advances a single match with a [seat](seat.js) for each connected player. [wire.js](native/wire.js) packs bounded numeric snapshots and button counters so short taps survive between updates. [afterfall.js](native/afterfall.js) renders one camera, the local effects and [teammates](native/teammates.js) per device. The web build uses its own single-player simulation and requires no connection to a Spawn game room.
 
 ## Developer review and later release
 

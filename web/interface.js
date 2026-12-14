@@ -5,8 +5,7 @@ const icons = {
   headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2Zm18 0a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z',
   lamp: 'M4 9h9l4-3h3v12h-3l-4-3H4ZM17 7v10M8 12h2',
   crouch: 'M13 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 20h6l-3-6 4-6 3 4h6M7 14h8l2 6',
-  knife: 'm3 21 5-5m-3-3 6 6m-4-4L19 3h2c0 4-2 8-5 10l-6 4',
-  cross: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z'
+  knife: 'm3 21 5-5m-3-3 6 6m-4-4L19 3h2c0 4-2 8-5 10l-6 4'
 }
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`
 const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
@@ -17,7 +16,7 @@ const radiation = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="tru
 const bindings = [
   ['Move', 'W A S D'], ['Look', 'Mouse / arrows'], ['Sprint', 'Shift'], ['Crouch', 'C / Ctrl'],
   ['Jump', 'Space'], ['Break grab', 'Tap Space once'], ['Pick up', 'E'], ['Flashlight', 'F'], ['Pause', 'Esc'],
-  ['Attack', 'Left click'], ['Aim', 'Right click'], ['Reload', 'R'], ['Pistol / Knife', '1 / 2'],
+  ['Attack', 'Left click'], ['Aim', 'RMB / Option / Alt / Z'], ['Reload', 'R'], ['Pistol / Knife', '1 / 2'],
   ['Scattergun / Carbine', '3 / 4'], ['Switch weapon', 'Q'], ['Check status', 'Hold Tab'],
   ['Toggle sound', 'M'], ['Toggle HUD', 'H']
 ]
@@ -38,7 +37,6 @@ const persistent = `
     <div class="af-footer">${icon('headphones')} Headphones recommended</div>
   </div>
   <div class="af-hud" hidden>
-    <div class="af-injury"></div>
     <div class="af-round">
       <div class="af-counter"><span class="af-wave"></span><span class="af-timer" role="timer" aria-label="Next wave"></span></div>
       <div class="af-progress"><i></i></div>
@@ -57,9 +55,7 @@ const persistent = `
       <div class="af-message"></div>
     </div>
     <div class="af-tip" hidden>Hold <kbd>Tab</kbd> for status <span>·</span> <kbd>Esc</kbd> for controls</div>
-    <div class="af-vitals">
-      ${icon('cross')}<span class="af-hp" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"></span>
-      <div class="af-bar"><i></i></div>
+    <div class="af-indicators">
       <span class="af-torch" aria-label="Flashlight on">${icon('lamp')}</span>
       <span class="af-low" aria-label="Crouched">${icon('crouch')}</span>
     </div>
@@ -131,10 +127,10 @@ export function createInterface(ctx) {
   const ui = Object.fromEntries([...hud.querySelectorAll('[class]')].map(el => [el.className.slice(3), el]))
   const key = ui.prompt.querySelector('kbd'), prompt = ui.prompt.querySelector('span')
   const slot = ui.weapon.querySelector('kbd'), weapon = ui.weapon.querySelector('span')
-  const healthBar = ui.bar.firstElementChild, waveBar = ui.progress.firstElementChild
+  const waveBar = ui.progress.firstElementChild
   let mode, page, active, hudEnabled = true, lastPrompt, lastScore, dragHint = true
-  let hitTime = 0, hurtTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
-  let peek = false, ammoUntil = 0, healthUntil = 0, statusUntil = 0
+  let hitTime = 0, kick = 0, gainTime = 0, gain = 0, previousBest = state.bestScore || 0
+  let peek = false, ammoUntil = 0, statusUntil = 0
   const displayKey = 'afterfall.hud.v1'
   let classic = false
   try { classic = localStorage.getItem(displayKey) === 'classic' } catch { /* Storage can be disabled in embeds. */ }
@@ -272,17 +268,12 @@ export function createInterface(ctx) {
     if (name === 'mode') syncMode()
     if (name === 'start') {
       previousBest = state.bestScore || 0
-      hitTime = hurtTime = kick = gainTime = 0
-      ammoUntil = healthUntil = statusUntil = 0
+      hitTime = kick = gainTime = 0
+      ammoUntil = statusUntil = 0
     }
     if (dragHint && ['grab','shot','hurt','swing','death','pause'].includes(name)) dragHint = false
     if (name === 'mute') settings()
-    if (name === 'hurt') {
-      hurtTime = .56
-      healthUntil = state.time + 2.4
-    }
-    if (name === 'pickup' && data.type === 'health') healthUntil = state.time + 2.4
-    else if (name === 'pickup' || name === 'weapon' || name === 'reloadEnd' || name === 'empty')
+    if ((name === 'pickup' && data.type !== 'health') || name === 'weapon' || name === 'reloadEnd' || name === 'empty')
       ammoUntil = state.time + 1.9
     if (name === 'hit' || name === 'kill') {
       hitTime = name === 'kill' ? .25 : .14
@@ -351,7 +342,6 @@ export function createInterface(ctx) {
     }
     if (mode !== 'playing') return
     hitTime = Math.max(0, hitTime - dt)
-    hurtTime = Math.max(0, hurtTime - dt)
     kick = Math.max(0, kick - dt)
     gainTime = Math.max(0, gainTime - dt)
     const s = state
@@ -362,7 +352,7 @@ export function createInterface(ctx) {
     const nextWave = s.waveDuration - s.waveTime
     contextual(ui.round, Math.max(status, nextWave <= 4 ? nextWave : 0))
     contextual(ui.tally, Math.max(status, s.wave > 1 ? 2.6 - s.waveTime : 0))
-    contextual(ui.vitals, Math.max(status, healthUntil - s.time))
+    contextual(ui.indicators, status)
     contextual(ui.inventory, s.reloading ? Infinity : Math.max(status, ammoUntil - s.time))
     ui.inventory.classList.toggle('glance', status <= 0 && !s.reloading && !s.prompt && s.ammo > 0 && s.ammo <= s.capacity * .25)
     counters(s)
@@ -374,13 +364,6 @@ export function createInterface(ctx) {
     if (ui.reticle.style.getPropertyValue('--spread') !== offset) {
       ui.reticle.style.setProperty('--spread', offset)
       ui.reticle.classList.toggle('aiming', s.aiming)
-    }
-    const health = Math.max(0, Math.ceil(s.health))
-    if (ui.hp.textContent !== String(health)) {
-      text(ui.hp, health)
-      ui.hp.setAttribute('aria-valuenow', health)
-      healthBar.style.transform = `scaleX(${health / 100})`
-      ui.vitals.classList.toggle('critical', health <= 30)
     }
     show(ui.torch, s.flashlight)
     show(ui.low, s.crouching)
@@ -395,8 +378,6 @@ export function createInterface(ctx) {
     text(ui.reserve, s.reserve)
     text(ui.reload, s.reloading && !s.grabbed ? 'Reloading' : '')
     ui.ammo.classList.toggle('empty', !s.ammo)
-    const opacity = Math.min(1, hurtTime * 2.4 + Math.max(0, 30 - health) / 80).toFixed(2)
-    if (ui.injury.style.opacity !== opacity) ui.injury.style.opacity = opacity
   }
 
   syncMode()

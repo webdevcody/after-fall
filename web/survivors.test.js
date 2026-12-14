@@ -102,8 +102,12 @@ test('holding deals delayed damage and releases cleanly on pause, death or dispo
   assert.equal(group.shove(),false)
   assert.equal(ctx.state.health,90)
   ctx.state.mode='playing'
-  ctx.state.health=10
+  // A second hold is preceded by four unarmed swings.
   untilGrab()
+  const types=events.filter(e=>e.name==='swipe').map(e=>e.style)
+  assert.deepEqual(types,['swipeL','maul','swipeR','swipeL'])
+  assert.equal(ctx.state.health,20)
+  ctx.state.health=10
   advance(1.2)
   assert.equal(ctx.state.health,0)
   assert.equal(ctx.state.grabbed,false)
@@ -121,7 +125,7 @@ test('stationary shoving in a crowd draws one counter, moving escapes it',async(
     if(dodge)ctx.camera.position.z=1
     advance(.6)
     assert.equal(ctx.state.grabbed,false)
-    assert.ok(dodge ? ctx.state.health===100 : [89,93].includes(ctx.state.health))
+    assert.ok(dodge ? ctx.state.health===100 : [82,77].includes(ctx.state.health))
     group.dispose()
   }
 })
@@ -222,4 +226,19 @@ test('one attacker at a time reaches the lens and focus follows the actual head'
   assert.ok(group.shove())
   assert.equal(group.grabFocus(),null)
   group.dispose()
+})
+
+test('a direct swing lands once and can be dodged after the windup',async()=>{
+  for(const dodge of [false,true])for(const fps of [15,120]) {
+    const {group,ctx,events,advance}=await encounter([[0,-25,'zombie'],[0,-1,'zombie']])
+    advance(.3,fps)
+    assert.equal(events.find(e=>e.name==='enemyAttack').style,'swipeL')
+    assert.equal(ctx.state.health,100)
+    if(dodge)ctx.camera.position.x=1.5
+    advance(.8,fps)
+    assert.equal(events.filter(e=>e.name==='swipe').length,1)
+    assert.equal(ctx.state.health,dodge ? 100 : 86)
+    assert.equal(ctx.state.grabbed,false)
+    group.dispose()
+  }
 })

@@ -1,4 +1,5 @@
 import { sound } from 'lib/sound'
+import { createPulse } from '../../shared/trauma.js'
 
 // Keep all playback on Spawn's game bus. The engine places street sounds in
 // space 1, including its own wall attenuation, while the recorder stays dry.
@@ -6,6 +7,8 @@ const clips = {
   ambience: '@asset:spawn/audio/ambience.mp3',
   breath: '@asset:spawn/audio/breath.mp3',
   struggle: '@asset:spawn/audio/struggle.mp3',
+  heartbeat: '@asset:spawn/audio/heartbeat.mp3',
+  swipe: '@asset:spawn/audio/swipe.mp3',
   step: '@asset:spawn/audio/step.mp3',
   grit: '@asset:spawn/audio/grit.mp3',
   land: '@asset:spawn/audio/land.mp3',
@@ -32,9 +35,11 @@ const levels = {
 }
 const pending = new Map()
 const voices = []
-let current, mode, wind, lungs, struggle, reload
+const pulse = createPulse()
+const allies = []
+let current, mode, wind, lungs, struggle, reload, heart, local, wave
 let stride = 0, effort = 0, grounded = true, lastTime = -1
-let nextAttack = 0, nextFoot = 0
+let nextAttack = 0, nextFoot = 0, nextSwipe = 0, nextAllyStep = 0
 
 // Resolve events only once the simulation has finished this step, when we
 // know the current run and whether several contacts came from the same hit.
@@ -59,17 +64,121 @@ function stopAll() {
   wind?.stop(.045)
   lungs?.stop(.025)
   struggle?.stop(.012)
-  wind = lungs = struggle = reload = null
+  wind = lungs = struggle = reload = heart = local = null
+  allies.length = 0
+  pulse.reset()
+}
+
+// The server replicates event times. Only a new timestamp on this seat can
+// make a sound. Joining mid-wave, pausing and reconnecting set a baseline.
+function occurred(actor, prior, key, time) {
+  const before = prior[key], at = actor[key]
+  prior[key] = at
+  return at > before && at >= time - .35 && at <= time + .05
+}
+
+function localEvents(game) {
+  const s = game.state, now = s.time
+  const prior = local || {}
+  local = prior
+  if (s.wave > 0 && wave !== s.wave) audio('wave')
+  wave = s.wave
+  if (occurred(s,prior,'shotAt',now)) audio(s.weapon)
+  if (occurred(s,prior,'swingAt',now)) audio('knife')
+  if (occurred(s,prior,'shoveAt',now)) audio('shove')
+  if (occurred(s,prior,'reloadAt',now)) audio('reload')
+  if (occurred(s,prior,'pickupAt',now)) audio('pickup')
+  if (occurred(s,prior,'hurtAt',now)) audio('bite')
+  if (occurred(s,prior,'growlAt',now)) {
+    const source = game.enemies.find(e => e.id === s.growlId && e.hp > 0)
+    if (source) audio('growl', source)
+  }
+  const hit = occurred(s,prior,'hitAt',now), kill = occurred(s,prior,'killAt',now)
+  if (hit || kill) {
+    const own = s.roster?.find(member => member.own)
+    const victim = game.enemies.find(e => (!own || e.hitBy === own.id)
+      && (kill ? e.deathAt === s.killAt : e.hitAt === s.hitAt))
+    const source = victim && Number.isFinite(victim.hitX)
+      ? {x:victim.hitX, y:victim.hitY, z:victim.hitZ} : victim
+    audio(kill ? 'kill' : 'hit', source)
+  }
+}
+
+// Teammates contribute only sounds that would be audible in the street.
+// Keep exertion, injury, inventory feedback and the pulse on our own device.
+function teammates(game) {
+  const s = game.state
+  let present = 0
+  for (const member of s.roster || []) {
+    if (member.own || member.mode !== 'playing') continue
+    const {seat, id, x, y, z, weapon} = member
+    present |= 1 << seat
+    let track = allies[seat]
+    if (!track || track.id !== id) {
+      track?.reload?.stop(.018)
+      track = allies[seat] = {id, x, z, stride:0}
+    }
+    const shot = occurred(member,track,'shotAt',s.time)
+    const swing = occurred(member,track,'swingAt',s.time)
+    const shove = occurred(member,track,'shoveAt',s.time)
+    const loading = occurred(member,track,'reloadAt',s.time)
+    const distance = Math.hypot(x-game.feet.x, z-game.feet.z)
+    const travel = Math.hypot(x-track.x, z-track.z)
+    track.x = x
+    track.z = z
+    if (track.reload && !member.reloading) {
+      track.reload.stop(.018)
+      track.reload = null
+    }
+    if (distance > 30) continue
+    const source = {x, y:y+(member.crouching ? .83 : 1.32), z}
+    if (shot && weapon !== 'knife' && levels[weapon]) play(weapon, .32*levels[weapon], 1, source)
+    if (distance > 11) continue
+    if (swing) play('knife', .17, 1, source)
+    if (shove) play('shove', .17, 1, source)
+    if (loading && member.reloading) {
+      track.reload?.stop(.018)
+      track.reload = play('reload', .12, weapon === 'scatter' ? .78 : weapon === 'carbine' ? .89 : 1, source)
+    }
+    if (!member.grounded || !member.moving || member.grabbed || travel > 1.65) continue
+    track.stride += travel
+    const length = member.running ? 1.22 : .9
+    if (track.stride < length) continue
+    track.stride %= length
+    if (s.time < nextAllyStep) continue
+    const grit = Math.abs(x)>7 || Math.abs(z)>18
+    play(grit ? 'grit' : 'step', member.running ? .21 : member.crouching ? .055 : .14, .94, member)
+    nextAllyStep = s.time + .087
+  }
+  for (let i=0; i<allies.length; i++) {
+    if (!allies[i] || (present & (1<<i))) continue
+    allies[i].reload?.stop(.018)
+    allies[i] = null
+  }
 }
 
 function contact(game) {
   const s = game.state
-  let threat, nearest, closest = 8
+  let threat, swipe, nearest, closest = 8, attackDistance = 12, swipeDistance = 12
   for (const actor of game.enemies) {
     if (actor.hp <= 0) continue
-    if (actor.action === 'lunge' && actor.actionAt > lastTime) threat = actor
-    if (actor.action !== 'walk') continue
+    if (actor.action !== 'walk' && actor.action !== 'lunge') continue
     const distance = Math.hypot(actor.x-game.feet.x, actor.z-game.feet.z)
+    if (actor.action === 'lunge') {
+      if (distance > 12) continue
+      if (distance < attackDistance && actor.actionAt > lastTime && s.time-actor.actionAt < .2) {
+        threat = actor
+        attackDistance = distance
+      }
+      if (!actor.style || actor.style === 'grab') continue
+      // Interrupted swings leave 'lunge' before reaching the contact frame.
+      const whoosh = actor.impact - .1
+      if (distance < swipeDistance && whoosh > lastTime && s.time >= whoosh && s.time-whoosh < .13) {
+        swipe = actor
+        swipeDistance = distance
+      }
+      continue
+    }
     if (distance < closest) {
       closest = distance
       nearest = actor
@@ -79,6 +188,10 @@ function contact(game) {
     play('attack', .46, threat.mutant ? .72 : 1.09, threat)
     nextAttack = s.time + .34
   }
+  if (swipe && s.time >= nextSwipe) {
+    play('swipe', .47, swipe.style === 'maul' ? .81 : swipe.style === 'swipeL' ? .96 : 1.06, swipe)
+    nextSwipe = s.time + .12
+  }
   if (nearest && s.time >= nextFoot) {
     play('grit', nearest.mutant ? .32 : .24, nearest.mutant ? .66 : .85, nearest)
     nextFoot = s.time + .82 / Math.max(nearest.speed,.8)
@@ -87,6 +200,12 @@ function contact(game) {
 
 function movement(game, dt) {
   const s = game.state
+  const beat = pulse.advance(s.health, dt)
+  if (heart && (beat || s.health >= 100 || s.health <= 0)) {
+    heart.stop(.016)
+    heart = null
+  }
+  if (beat) heart = play('heartbeat', beat)
   const moving = s.running ? 1 : s.moving ? .24 : 0
   effort += (moving - effort) * (1 - Math.exp(-dt * (s.running ? 1.4 : .53)))
   const strain = Math.min(1, effort + Math.max(0, (55-s.health)/76))
@@ -123,12 +242,14 @@ export function mix(game, dt) {
   }
   const s = game.state
   const next = s.muted ? 'muted' : s.mode
-  if (game !== current || mode !== next) {
+  const newRun = game !== current || s.time < lastTime - .5
+  if (newRun || mode !== next) {
     stopAll()
-    if (game !== current) {
+    if (newRun || mode === 'dead') {
       current = game
-      stride = effort = nextAttack = nextFoot = 0
-      lastTime = -1
+      stride = effort = nextAttack = nextFoot = nextSwipe = nextAllyStep = 0
+      lastTime = s.time
+      wave = 0
       grounded = true
     }
     mode = next
@@ -136,6 +257,7 @@ export function mix(game, dt) {
   }
   if (mode !== 'playing') {
     lastTime = s.time
+    if (mode === 'muted' || mode === 'paused') wave = s.wave
     pending.clear()
     return
   }
@@ -157,6 +279,7 @@ export function mix(game, dt) {
     reload.stop(.018)
     reload = null
   }
+  localEvents(game)
   for (const [name, source] of pending) {
     if (name === 'reload') {
       if (s.reloading) reload = play(name, levels[name], 1.65/s.reloadDuration)
@@ -168,5 +291,6 @@ export function mix(game, dt) {
   pending.clear()
   movement(game, dt)
   contact(game)
+  teammates(game)
   lastTime = s.time
 }

@@ -265,7 +265,7 @@
   --gutter: clamp(16px, 5.8vmin, 88px);
 }
 .af-hud[data-style="immersive"]::before { display: none }
-.af-hud[data-style="immersive"] :is(.af-round, .af-tally, .af-vitals, .af-inventory) {
+.af-hud[data-style="immersive"] :is(.af-round, .af-tally, .af-indicators, .af-inventory) {
   transition: opacity .12s ease-out;
 }
 .af-hud[data-style="immersive"] .fading {
@@ -346,35 +346,18 @@
 @keyframes af-gain {
   from { opacity: .55; transform: translateY(.3em) }
 }
-.af-inventory, .af-vitals {
+.af-inventory, .af-indicators {
   position: absolute;
   bottom: var(--gutter);
   display: flex;
   align-items: center;
 }
-.af-vitals { left: var(--gutter); gap: .45em }
-.af-hp { font-size: 1.42em; letter-spacing: .015em }
-.af-vitals > svg { fill: currentColor; width: .9em }
-.af-bar {
-  width: 6.5em;
-  height: .34em;
-  background: #d7d7cb52;
-  box-shadow: 0 1px 3px #0006;
-  mask-image: repeating-linear-gradient(to right, black 0 calc(20% - 2px), transparent calc(20% - 2px) 20%);
-}
-.af-bar i {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: currentColor;
-  transform-origin: left;
-  transition: transform .22s;
-}
+.af-indicators { left: var(--gutter); gap: .45em }
 .af-torch, .af-low { margin-left: .23em; color: var(--gold); font-size: 1.15em }
 .af-inventory { right: var(--gutter); gap: .55em; flex-direction: column; align-items: end }
 .af-ammo { display: flex; align-items: baseline; gap: .46em; letter-spacing: .01em }
 .af-loaded { font-size: 2.1em }
-.af-vitals.critical, .af-ammo.empty .af-loaded { color: #ff775d }
+.af-ammo.empty .af-loaded { color: #ff775d }
 .af-reserve { font-size: 1.08em; color: #dad9cf }
 .af-reserve::before { content: "/"; margin-right: .42em; color: #d1cbbba0 }
 .af-reload { font-size: .88em; color: var(--gold) }
@@ -425,12 +408,6 @@
   box-shadow: -12px 0 currentColor, 12px 0 currentColor;
 }
 .af-hit::after { transform: rotate(90deg) }
-.af-injury {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  background: radial-gradient(ellipse, transparent 40%, #6f050030 60%, #970900c9);
-}
 .af-notice, .af-prompt {
   position: absolute;
   left: 50%;
@@ -531,7 +508,6 @@
   .af-item { font-size: 19px }
   .af-slider input { min-width: 52px; width: 18vw }
   .af-bindings { column-gap: 1.4em }
-  .af-bar { width: 4em }
   .af-notice { top: max(19%, 4.35em); width: 80% }
   .af-summary { gap: 1.05em }
   .af-hud { --gutter: 12px }
@@ -542,8 +518,7 @@
   .af-bindings { grid-template: auto / 1fr; grid-auto-flow: row; font-size: 16px }
   .af-points { gap: .42em }
   .af-summary dd { font-size: 1.33em }
-  .af-vitals { gap: .32em }
-  .af-vitals .af-bar { width: 3em }
+  .af-indicators { gap: .32em }
   .af-hud[data-style="immersive"] { --gutter: 13px }
   .af-record { font-size: .91em; letter-spacing: .055em }
   .af-bindings div { padding-block: .24em }

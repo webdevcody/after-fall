@@ -1,6 +1,6 @@
 # Afterfall · Hollow Creek
 
-Survive the night around a rain-soaked rural gas station. Cut through the market, circle behind the pharmacy and cross the forecourt to keep the infected at a distance. This is a single-player desktop browser game.
+Survive the night around a rain-soaked rural gas station. Cut through the market, circle behind the pharmacy and cross the forecourt to keep the infected at a distance. Play solo in a desktop browser, or join a squad of up to four in the native Spawn edition.
 
 ## Choose a target
 
@@ -22,7 +22,7 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | --- | --- |
 | Walk, sprint, crouch | WASD, hold Shift, hold C or Ctrl |
 | Jump or shove | Space |
-| Attack, aim, reload | Left mouse button, right mouse button, R |
+| Attack, aim, reload | Left click, hold right click or Option/Alt or Z, R |
 | Pistol, knife, scattergun, carbine | 1, 2, 3, 4 |
 | Cycle acquired items | Q |
 | Collect supplies | E |
@@ -31,6 +31,8 @@ Open the local URL Vite prints. Click **Start run** to enable game audio and mou
 | Pause or resume | Escape |
 
 The flashlight starts on. The default immersive display leaves most of the view clear. Select **Classic** in settings for continuous readouts. **Reduced motion** follows your system preference until changed and disables camera sway, directional smear, lightning and the falling camera.
+
+Watch the shoulders. A sideways swing or overhead strike can be dodged during the windup. If the screen turns red and your heartbeat speeds up, break away. After five seconds without damage, health recovers gradually while you are free.
 
 When grabbed, press **Space once** to push the infected away. The same press cannot also jump. Move after the shove to avoid a second attacker. A grab interrupts a reload. Losing an arm changes how an infected reaches. Losing a leg makes it crawl, and it can still grab you at ankle height. The camera dips toward the crawler and returns after the shove. Moving the mouse vertically lets you take over immediately.
 

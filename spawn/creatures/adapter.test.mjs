@@ -1,8 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { createMatch } from '../run.js'
+import { enemyStride, readEnemy, writeEnemy } from '../native/wire.js'
 
 // Run the real adapter. Stub just the native entity and motion interfaces.
 async function adapter() {
@@ -19,6 +22,8 @@ async function adapter() {
             thing.motion = name
             thing.rate = options.rate
             thing.starts = (thing.starts || 0) + 1
+            thing.log ??= []
+            thing.log.push({ name, rate: options.rate })
           }
           export const playing = (thing, name) => thing.motion === name
           export const stop = thing => {thing.motion = null}
@@ -45,7 +50,8 @@ async function adapter() {
       ctx.actors.infected(game, {}, 1 / 60)
     }
   }
-  return { game, visible, step, clear: () => ctx.actors.infected(null, {}, 0) }
+  return { game, visible, step, show: (g, dt) => ctx.actors.infected(g, {}, dt),
+    clear: () => ctx.actors.infected(null, {}, 0) }
 }
 
 function actor(id) {
@@ -106,4 +112,179 @@ test('standing jitter cannot interrupt motion, and the first lost leg immediatel
   assert.equal(body.motion, 'sprawl2')
   clear()
   assert.equal(visible.size, 0)
+})
+
+test('a hit followed by death plays one collapse and holds the final pose through late snapshots', async () => {
+  for (const crawling of [false, true]) {
+    const { game, step, visible, clear } = await adapter()
+    const e = { ...actor(1), crawling, crawlAt: 0, severed: crawling ? 8 : 0 }
+    game.state.time = 7
+    const send = () => {
+      game.enemies = [Object.freeze({ ...e })]
+      step()
+    }
+    send()
+    const [thing] = visible
+    assert.equal(visible.size, 1)
+    Object.assign(e, { action: 'hit', actionAt: game.state.time, hitCount: 1 })
+    send()
+    const deathAt = game.state.time
+    Object.assign(e, { action: 'fall', actionAt: deathAt, deathAt, until: deathAt + 2.3, hp: 0, hitCount: 2 })
+    send()
+    const fall = crawling ? 'sprawl2' : 'collapse2'
+    const rest = crawling ? 'prone2' : 'rest2'
+    assert.equal(thing.motion, fall)
+    assert.equal(thing.rate, 1 / 2.3)
+    for (let i = 0; i < 240; i++) {
+      send()
+      if (thing.motion === fall) assert.ok((game.state.time - deathAt) * thing.rate < 1)
+      else assert.equal(thing.motion, rest)
+    }
+    assert.equal(thing.log.filter(x => x.name === fall).length, 1)
+    assert.equal(thing.log.filter(x => x.name === rest).length, 1)
+    game.enemies = [actor(e.id)]
+    step()
+    assert.equal(thing.motion, rest)
+    game.enemies = []
+    step()
+    assert.equal(visible.size, 0)
+    game.enemies = [actor(e.id)]
+    step()
+    assert.equal([...visible][0].motion, 'walk')
+    clear()
+  }
+})
+
+test('joining an active room skips old falls, limb debris, kneeling and attack windups', async () => {
+  const { game, step, visible, clear } = await adapter()
+  game.state.time = 16
+  game.enemies = [
+    { ...actor(1), action: 'fall', hp: 0, deathAt: 14.7, actionAt: 14.7, severed: 3 },
+    { ...actor(2), crawling: true, crawlAt: 11, severed: 4 },
+    { ...actor(3), action: 'lunge', actionAt: 15.44, until: 16.59 }
+  ]
+  step(3)
+  assert.equal(visible.size, 3)
+  const [body, crawler, standing] = visible
+  assert.equal(body.motion, 'rest')
+  assert.equal(body.injury.lost, 3)
+  assert.equal(crawler.motion, 'crawl')
+  assert.equal(standing.motion, 'idle')
+  assert.equal(body.starts + crawler.starts + standing.starts, 3)
+  clear()
+})
+
+test('one-shot timing follows the authority and expired events never rewind on stalled packets', async () => {
+  const { game, visible, step, show, clear } = await adapter()
+  const e = actor(1)
+  game.enemies = [e]
+  step()
+  const [thing] = visible
+  for (const [action, seconds] of [['hit', .37], ['shove', .97], ['lunge', 1.32]]) {
+    const t = game.state.time += 2
+    Object.assign(e, { action, actionAt: t, until: t + seconds })
+    show(game, .01)
+    assert.ok(Math.abs(thing.rate * seconds - 1) < .0001)
+    const plays = thing.starts
+    for (let i = 0; i < 160; i++) show(game, .016)
+    assert.equal(thing.starts, plays + 1)
+    assert.equal(thing.motion, 'idle')
+  }
+  clear()
+})
+
+test('room participants retain injuries through co-op pause or spectator state; a new round resets them', async () => {
+  const { game, visible, step, show, clear } = await adapter()
+  game.state.teamSize = game.state.teamActive = 3
+  game.enemies = [actor(1), actor(3), actor(5)]
+  step()
+  assert.equal(new Set([...visible].map(t => t.injury.style)).size, 3)
+  const [thing] = visible
+  for (const mode of ['paused', 'dead']) {
+    game.state.mode = mode
+    const e = game.enemies[0]
+    e.severed = mode === 'paused' ? 1 : 3
+    e.severedAt = game.state.time
+    e.x += .1
+    step()
+    assert.equal(thing.injury.lost, e.severed)
+    assert.equal(thing.at.x, e.x)
+  }
+  assert.equal(visible.size, 5)
+  const next = { enemies: [actor(1)], state: { mode: 'playing', time: 0 } }
+  show(next, .01)
+  assert.equal(visible.size, 1)
+  assert.equal([...visible][0].injury.lost, 0)
+  assert.ok(!visible.has(thing))
+  clear()
+})
+
+test('two clients and a late join share one authoritative death over serialized snapshots', async () => {
+  const town = JSON.parse(readFileSync(new URL('../arena/layout.json', import.meta.url)))
+  const match = createMatch({ ...town, spawn: [0, 0, 0], walls: [], obstacles: [], floors: [] }, () => .47)
+  const clients = await Promise.all([adapter(), adapter(), adapter()])
+  let count = 2
+  const data = new Float32Array(enemyStride)
+  function tick(pressed = {}, pitch = 0) {
+    match.step(.05, new Map(Array.from({ length: count }, (_, seat) => [
+      seat + 1, { seat, pitch, pressed: seat ? { start: !match.players.has(seat + 1) } : pressed }
+    ])))
+  }
+  tick({ start: true })
+  const enemy = match.enemies[0]
+  Object.assign(enemy, { x: 0, z: -4, scale: 1 })
+  for (const other of match.enemies.slice(1)) Object.assign(other, { x: -15, z: -16 })
+  function observe() {
+    const present = match.enemies.includes(enemy)
+    if (present) writeEnemy(data, 0, enemy)
+    for (let i = 0; i < count; i++) {
+      const { game, show } = clients[i]
+      game.state = match.players.get(i + 1).state
+      game.enemies = present ? [Object.freeze(readEnemy(data, 0))] : []
+      show(game, .05)
+    }
+  }
+  observe()
+  tick({ fire: true }, Math.atan2(1.6 - match.players.get(1).camera.position.y, 4))
+  assert.equal(enemy.action, 'fall')
+  observe()
+  const original = clients.slice(0, 2).map(c => [...c.visible][0])
+  for (let i = 0; i < 16; i++) { tick(); observe() }
+  count = 3
+  tick()
+  observe()
+  const [late] = clients[2].visible
+  assert.match(late.motion, /^rest2?$/)
+  for (let i = 0; i < 33; i++) { tick(); observe() }
+  for (const t of original) {
+    assert.deepEqual([...t.log].map(m => m.name), ['walk', 'collapse', late.motion])
+    assert.equal(t.injury.style, late.injury.style)
+  }
+  assert.equal(late.starts, 1)
+  for (const c of clients) {
+    assert.equal(c.visible.size, 0)
+    c.clear()
+  }
+})
+
+test('a pooled replacement inherits neither the wound nor the previous animation', async () => {
+  const { game, visible, step, clear } = await adapter()
+  game.enemies = Array.from({ length: 9 }, (_, i) => ({
+    ...actor(i + 1), mutant: i === 8, generation: 1
+  }))
+  step()
+  const [old] = visible
+  assert.deepEqual([...visible].map(t => t.injury.style), [1, 2, 3, 4, 5, 6, 7, 0, 8])
+  Object.assign(game.enemies[0], { severed: 2, action: 'fall', deathAt: game.state.time })
+  step()
+  assert.equal(old.injury.lost, 2)
+  const piece = [...visible].find(t => t.injury.piece === 2)
+  assert.equal(piece.injury.style, old.injury.style)
+  game.enemies[0] = { ...actor(1), generation: 2 }
+  step()
+  assert.ok(!visible.has(old))
+  const next = [...visible].find(t => t.injury.style === 1 && t !== piece)
+  assert.equal(next.motion, 'walk')
+  assert.equal(next.injury.lost, 0)
+  clear()
 })

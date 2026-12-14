@@ -4,7 +4,8 @@ import {resolveContacts} from './infected-contact.js'
 import {limbBits} from '../shared/actors/infected-segments.js'
 import {createImpacts} from './impacts.js'
 import {pursuit} from '../shared/pursuit.js'
-import {advanceWalk,impactPhase} from '../shared/actors/infected-motion.js'
+import {attackStyle,attackProfile,strikeLands} from '../shared/combat.js'
+import {advanceWalk} from '../shared/actors/infected-motion.js'
 
 const {hypot,sin,cos,atan2,min,max}=Math
 const {clamp,damp,smoothstep}=T.MathUtils
@@ -75,7 +76,12 @@ export function createSurvivors(ctx) {
     return true
   }
   function cue(name,a) {
-    ctx.emit(name,{kind:a.kind,position:a.position})
+    const data={kind:a.kind,position:a.position}
+    if(name==='enemyAttack'||name==='swipe') {
+      data.style=a.styleName
+      data.contact=a.profile.contact
+    }
+    ctx.emit(name,data)
   }
   function attack(kind) {
     if(disposed || state.mode!=='playing' || holder) return false
@@ -347,9 +353,12 @@ export function createSurvivors(ctx) {
       a.turnRate=damp(a.turnRate,0,17,dt)
       moved=true
     } else if(a.action==='lunge' && a.elapsed<a.duration) {
-      const t=a.elapsed/a.duration
-      if(t<impactPhase) {
-        turn(a,dx,dz,dt)
+      if(a.swipe && !a.swung && a.elapsed>=a.profile.contact-.10) {
+        a.swung=true
+        cue('swipe',a)
+      }
+      if(a.elapsed<a.profile.contact) {
+        if(!a.swipe)turn(a,dx,dz,dt)
         // Shift weight into the player's shoulders, leaving room for the
         // hands and face even when the player rushed into the wind-up.
         const step=clamp(d-(a.crawling ? .943 : .983+.021*a.hunch)*a.scale,-dt*1.35,dt*.77)
@@ -361,11 +370,12 @@ export function createSurvivors(ctx) {
         a.struck=true
         windup=null
         rearm=.135
-        const facing=dx*sin(a.root.rotation.y)+dz*cos(a.root.rotation.y)>d*.69
-        if(!holder && facing && d<reach+.1 && ctx.visible(eye,player) && player.y-p.y<(a.crawling ? 1.91 : 2.18)) {
+        const sy=sin(a.root.rotation.y),cy=cos(a.root.rotation.y)
+        const contact=strikeLands(a.styleName,dx*sy+dz*cy,dx*cy-dz*sy,a.scale,a.crawling)
+        if(!holder && contact && ctx.visible(eye,player) && player.y-p.y<(a.crawling ? 1.91 : 2.18)) {
           if(a.swipe) {
-            if(hypot(player.x-releasePoint.x,player.z-releasePoint.z)<.75)
-              ctx.damage(a.mutant ? 11 : 7,p)
+            if(!a.counter || hypot(player.x-releasePoint.x,player.z-releasePoint.z)<.75)
+              ctx.damage(a.profile.damage,p)
           } else if(grace<=0) grab(a)
         }
       }
@@ -376,13 +386,20 @@ export function createSurvivors(ctx) {
       const counter=followUp && grace<.8 && grace>.48 && thrown!==a && count>1
       if(error<.54 && !holder && !windup && !rearm && (grace<=0 || counter) && a.cooldown<=0) {
         windup=a
-        a.swipe=counter
+        a.counter=counter
         if(counter)followUp=false
-        a.strikeSide=(a.lost&3)===1 ? -1 : (a.lost&3)===2 ? 1 : -a.strikeSide
-        const duration=(a.mutant ? .93 : 1.025)+.104*sin(a.id+a.sequence)+a.limp*.089-.092*ramp
-        transition(a,'lunge',counter ? 1.02 : a.crawling ? 1.14 : max(.79,duration))
-        a.struck=false
-        a.cooldown=a.duration+.43
+        let style=counter ? 'swipeR' : attackStyle(a.combatId,a.attempt++,a.crawling)
+        // Never telegraph a hit with an absent arm.
+        if((a.lost&3)===3)style='grab'
+        else if(style!=='grab' && (a.lost&3))style=a.lost&1 ? 'swipeR' : 'swipeL'
+        a.styleName=style
+        a.swipe=style!=='grab'
+        a.strikeSide=style==='swipeR' ? -1 : style==='swipeL' ? 1 :
+          (a.lost&3)===1 ? -1 : (a.lost&3)===2 ? 1 : -a.strikeSide
+        a.profile=attackProfile(style,a.mutant)
+        transition(a,'lunge',a.profile.duration)
+        a.swung=a.struck=false
+        a.cooldown=a.duration+a.profile.recovery
         cue('enemyAttack',a)
       } else if(a.action!=='idle') transition(a,'idle')
     } else if(d>.6) {
@@ -447,7 +464,7 @@ export function createSurvivors(ctx) {
       for(const [key,node] of Object.entries(a.body.bones)) {
         if(node.isBone || node.isGroup)bones[key]=new T.Vector3().setFromMatrixPosition(node.matrixWorld)
       }
-      return {id:a.id,kind:a.kind,hp:a.hp,action:a.action,lost:a.lost,crawling:a.crawling,
+      return {id:a.id,kind:a.kind,hp:a.hp,action:a.action,attackStyle:a.styleName,lost:a.lost,crawling:a.crawling,
         position:a.position.clone(),bones}
     })} : {}),
     ready:pool.ready,spawn,recycle,attack,blockPlayer,nearest,remaining:()=>count,

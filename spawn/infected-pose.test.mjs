@@ -98,7 +98,21 @@ test('a leg loss buckles once, preserves the surviving side through other injuri
     ])) {
       e.action = action
       e.actionAt = 1 + Number(index)
-      assert.equal(infectedPose(e, e.actionAt, dt).clip, clip + take)
+      // With the left arm gone the right hand always leads a reach.
+      assert.equal(infectedPose(e, e.actionAt, dt).clip, clip === 'snatch' ? 'snatch2' : clip + take)
     }
+  }
+})
+
+test('swipes use the matching limb on each rig and switch to an intact arm after a loss', () => {
+  for (const mutant of [true, false]) {
+    const e = { ...enemy(mutant), action: 'lunge', style: 'swipeL' }
+    const left = mutant ? 'lunge' : 'lunge2'
+    const right = mutant ? 'lunge2' : 'lunge'
+    assert.equal(infectedPose(e, .1, dt).clip, left)
+    e.style = 'swipeR'
+    assert.equal(infectedPose(e, .2, dt).clip, right)
+    e.severed = 2
+    assert.equal(infectedPose(e, .3, dt).clip, left)
   }
 })

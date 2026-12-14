@@ -1,26 +1,36 @@
-await clock.wait(.65)
 const mine = () => {
   for (const t of having("arena", "player")) if (t.player === me) return t.arena
 }
+const seated = () => {
+  for (const t of having("matchState")) {
+    const m = t.matchState
+    if (m.frame && [m.blue, m.amber, m.green, m.pink].includes(me)) return true
+  }
+}
+check("The room seated this player", await clock.until(seated, 4))
+await clock.wait(.2)
 check("The title menu loaded", mine()?.mode === "menu")
 await hand.tap("Enter", .09)
-await clock.wait(.6)
-check("Wave one begins with three enemies", mine()?.wave === 1 && mine()?.remaining >= 3)
+check("Wave one begins with three enemies", await clock.until(() => mine()?.wave === 1 && mine()?.remaining >= 3, 2))
+for (const key of ["AltLeft", "AltRight", "KeyZ"]) {
+  hand.down(key)
+  check(key + " aims", await clock.until(() => mine()?.aiming, .65))
+  hand.up(key)
+  check(key + " releases", await clock.until(() => !mine()?.aiming, .65))
+}
 hand.mouse.down(0)
 await clock.wait(.08)
 hand.mouse.up(0)
-await clock.wait(.3)
-check("First shot consumed a round", mine()?.ammo < 12)
+check("First shot consumed a round", await clock.until(() => mine()?.ammo < 12, .6))
 await hand.tap("KeyR", .1)
-await clock.wait(2)
-check("Reload refilled the pistol", mine()?.ammo === 12 && !mine()?.reloading)
+check("Reload refilled the pistol", await clock.until(() => mine()?.ammo === 12 && !mine()?.reloading, 2.4))
 await hand.tap("KeyP", .1)
-check("Pause opens", mine()?.mode === "paused")
+check("Pause opens", await clock.until(() => mine()?.mode === "paused", .6))
 await hand.tap("KeyP", .1)
-const grabbed = await clock.until(() => mine()?.grabbed, 17)
-check("An infected reached the player", grabbed)
-if (grabbed) {
+check("Resume", await clock.until(() => mine()?.mode === "playing", .6))
+const attacked = await clock.until(() => mine()?.grabbed || mine()?.health < 100, 16)
+check("A swipe or grab reached the player", attacked)
+if (mine()?.grabbed) {
   await hand.tap("Space", .08)
-  await clock.wait(.35)
-  check("One Space press breaks the grab", !mine()?.grabbed && mine()?.mode === "playing")
+  check("One Space press breaks the grab", await clock.until(() => !mine()?.grabbed && mine()?.mode === "playing", .6))
 }

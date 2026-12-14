@@ -3,9 +3,10 @@ import { stored } from 'lib/motion/stored'
 import { model as worker } from './walker.js'
 import { model as mutation } from './mutant.js'
 import { infectedPose } from '../infected-pose.js'
-import { detach, clearParts, updateParts } from './injury.js'
+import { detach, clearParts, updateParts, styleOf } from './injury.js'
 
-// Load the authored skins and animation takes once for the whole crowd.
+// One pair of stored rigs is shared by all the local render proxies. The
+// server owns health, timing and movement. Nothing here writes its snapshots.
 const walker = stored(worker, { arms: true })
 const mutant = stored(mutation, { arms: true })
 const actors = new Map()
@@ -16,60 +17,122 @@ let frame = 0
 function create(e) {
   const rig = e.mutant ? mutant : walker
   const height = (e.mutant ? 1.811 : 1.8) * e.scale
+  // A late join sees missing limbs but never replays their debris.
+  const lost = e.severed || 0
   const body = {
     at: [1, e.x, e.y, e.z], rotation: [0, e.yaw + Math.PI, 0],
     size: [.72 * e.scale, height, .65 * e.scale],
-    'motion/body': { rig: rig.id }, injury: { lost: 0, piece: 0 }, passable: true
+    'motion/body': { rig: rig.id }, injury: { lost, piece: 0, style: styleOf(e) }, passable: true
   }
   const thing = e.mutant ? spawn({ ...body, mutant: true }) : spawn({ ...body, walker: true })
-  const slot = { thing, rig, clip: '', active: null, started: -1, action: '', lost: 0, seen: frame }
+  const slot = {
+    thing, rig, lost, mutant: e.mutant, generation: e.generation,
+    clip: '', active: null, action: '', started: -1, age: 0, seen: frame
+  }
   actors.set(e.id, slot)
   return slot
 }
 
-function animate(slot, e, pose, time) {
-  const { thing, rig } = slot
-  const cycle = e.action === 'idle' || e.action === 'walk'
-  // Neighbours can push each other a few millimetres either side of the
-  // arrival radius. Ignore a transient gait change, never a combat action.
-  if (cycle && (slot.action === 'idle' || slot.action === 'walk') &&
-      e.action !== slot.action && time - e.actionAt < .082) return
-  const hit = e.action === 'hit' || e.action === 'shove'
-  const held = e.action === 'grab'
-  const restart = hit && e.actionAt !== slot.started
-  const changed = e.action !== slot.action || pose.clip !== slot.clip
-  if (!changed && !restart && slot.active && (!(cycle || held) || playing(thing, slot.active))) return
-
-  const motion = rig.motion(pose.clip)
-  if (!motion) return
-  const fade = held ? .035 : hit ? .065 : e.action === 'fall' ? .1 : .135
-  if (slot.active && slot.active !== motion) stop(thing, slot.active, fade)
-  play(thing, motion, { fade, rate: pose.rate, here: true, start: 0 })
-  slot.clip = pose.clip
-  slot.started = e.actionAt
-  slot.action = e.action
+function setMotion(slot, clip, rate, fade, cycle, restart) {
+  const { thing, rig, active } = slot
+  if (clip === slot.clip && !restart && (!cycle || playing(thing, active))) return
+  const motion = rig.motion(clip)
+  if (motion == null) return
+  if (active != null) stop(thing, active, active === motion ? 0 : fade)
+  play(thing, motion, { fade, rate, here: true })
+  slot.clip = clip
   slot.active = motion
+}
+
+// Spawn's rate is cycles per second. A 2.3 s collapse played at rate 1
+// wraps twice before the authoritative corpse expires. Enter a static take
+// once the limbs settle so no clock stall or co-op pause can replay the fall.
+function animate(slot, e, pose, time, dt, frozen) {
+  const dead = e.action === 'fall'
+  const buckle = pose.clip === 'buckle' || pose.clip === 'buckle2'
+  const start = dead && e.deathAt >= 0 ? e.deathAt : buckle ? slot.pose.buckleAt : e.actionAt
+  const action = buckle ? 'buckle' : e.action
+  const step = action === 'idle' || action === 'walk'
+  // Tiny bumps at the arrival radius should not interrupt the current step.
+  if (step && (slot.action === 'idle' || slot.action === 'walk') &&
+      action !== slot.action && time - start < .082) return
+  const event = action !== slot.action || start !== slot.started
+  const age = Math.max(0, time - start, event ? 0 : slot.age + dt)
+  const first = slot.active == null
+  slot.age = age
+  slot.action = action
+  slot.started = start
+
+  if (dead) {
+    slot.deathAt ??= start
+    slot.fall ??= pose.clip
+    const prone = slot.fall === 'sprawl' || slot.fall === 'sprawl2'
+    // A corpse present when a client joins should not stand up at its feet
+    // while the rig loads. Play the exact last key of the appropriate take.
+    if (age >= 1.28 || (first && age > .26) || frozen) slot.settled = true
+    const rest = (prone ? 'prone' : 'rest') + (slot.fall.endsWith('2') ? '2' : '')
+    setMotion(slot, slot.settled ? rest : slot.fall, slot.settled ? 1 : 1 / 2.3,
+      first ? 0 : slot.settled ? .045 : .1, false, false)
+    return
+  }
+
+  const crawling = pose.clip === 'crawl' || pose.clip === 'crawl2'
+  const held = action === 'grab'
+  if (step || held || crawling) {
+    const seconds = held ? 1.15 : crawling ? (e.mutant ? 1.08 : 1.43) :
+      action === 'walk' ? (e.mutant ? .91 : 1.23) : (e.variant ? 5.8 : 5.1)
+    setMotion(slot, pose.clip, pose.rate / seconds, held ? .035 : .135, true, false)
+    return
+  }
+  const hit = action === 'hit', shove = action === 'shove'
+  const duration = buckle ? .87 : e.until > start ? e.until - start :
+    hit ? (e.mutant ? .31 : .37) : shove ? .97 : 1.15
+  // Stop a one-shot before its wrap even if the next packet is overdue.
+  // Do not restart an old reaction when first observing a running match.
+  if (event) slot.skip = first && age > .32 * duration
+  if (frozen || age >= duration - .036 || slot.skip) {
+    const neutral = e.crawling ? 'crawl' + slot.pose.proneTake : 'idle' + e.variant
+    setMotion(slot, neutral, e.crawling ? .23 : .19, .09, true, false)
+    return
+  }
+  setMotion(slot, pose.clip, 1 / duration, hit || shove ? .065 : .105, false, event)
+}
+
+function clear() {
+  for (const slot of actors.values()) destroy(slot.thing)
+  actors.clear()
+  clearParts()
 }
 
 export function infected(game, layout, dt) {
   if (game !== current) {
-    for (const slot of actors.values()) destroy(slot.thing)
-    actors.clear()
-    clearParts()
+    clear()
     current = game
   }
-  if (!game || game.state.mode !== 'playing') return
+  if (!game || game.state.mode === 'menu') return
+  const { mode, time, teamSize, teamActive } = game.state
+  const frozen = mode === 'paused' && !(teamSize > 1) || mode === 'dead' && !teamActive
   frame++
   for (const e of game.enemies) {
-    const slot = actors.get(e.id) || create(e)
-    slot.seen = frame
-    const lost = e.severed || 0
-    if (slot.lost !== lost) {
-      const changed = lost & ~slot.lost
-      for (const bit of [1, 2, 4, 8]) if (bit & changed) detach(e, bit)
-      slot.thing.injury.lost = slot.lost = lost
+    let slot = actors.get(e.id)
+    if (slot && (slot.mutant !== e.mutant || slot.generation !== e.generation)) {
+      destroy(slot.thing)
+      slot = null
     }
-    const pose = infectedPose(e, game.state.time, dt, layout)
+    if (!slot) slot = create(e)
+    slot.seen = frame
+    // Ignore a delayed movement snapshot after an authoritative death.
+    if (slot.deathAt != null && e.action !== 'fall') continue
+    const lost = e.severed || 0
+    const changed = lost & ~slot.lost
+    if (changed) {
+      if (e.severedAt == null || time - e.severedAt < .25) {
+        for (const bit of [1, 2, 4, 8]) if (bit & changed) detach(e, bit, time)
+      }
+      slot.lost |= lost
+      slot.thing.injury.lost = slot.lost
+    }
+    const pose = infectedPose(e, time, dt, layout, slot)
     const { feetPosition: p, rotation: r } = pose
     const thing = slot.thing
     thing.at.x = p.x
@@ -80,9 +143,9 @@ export function infected(game, layout, dt) {
     thing.rotation.y = Math.PI + r.yaw * radians
     thing.rotation.x = -r.pitch * radians
     thing.rotation.z = -r.roll * radians
-    animate(slot, e, pose, game.state.time)
+    animate(slot, e, pose, time, dt, frozen)
   }
-  updateParts(layout, dt)
+  if (!frozen) updateParts(layout, dt)
   for (const [id, slot] of actors) {
     if (slot.seen === frame) continue
     destroy(slot.thing)

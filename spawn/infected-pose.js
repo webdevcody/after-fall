@@ -65,8 +65,10 @@ function landing(e, p, layout) {
   p.rate = clamp(1 + p.force * .058 + hypot(p.mx, p.mz) * .035 - (e.mutant ? .1 : 0), .9, 1.36)
 }
 
-export function infectedPose(e, time, dt, layout) {
-  const p = e.pose ??= {
+export function infectedPose(e, time, dt, layout, owner = e) {
+  // Network snapshots can be replaced on every tick. The visual proxy owns
+  // its history so neither a join nor interpolation mutates network data.
+  const p = owner.pose ??= {
     x: e.x, z: e.z, yaw: e.yaw, mx: 0, mz: 0, turn: 0, footSpeed: e.speed,
     take: e.variant, hits: 0, force: 0, side: 0, front: 0, started: -1
   }
@@ -81,8 +83,8 @@ export function infectedPose(e, time, dt, layout) {
       p.side = (e.vx * c - e.vz * s) / strength
       p.front = (e.vx * s + e.vz * c) / strength
       p.force = min(5, strength / e.scale)
-      p.hits++
-      p.take = Math.abs(p.side) > .18 ? (p.side > 0 ? '2' : '') :
+      p.hits = e.hitCount || p.hits + 1
+      p.take = e.action !== 'fall' && Math.abs(p.side) > .18 ? (p.side > 0 ? '2' : '') :
         (p.hits % 2 ? e.variant : e.variant ? '' : '2')
       if (e.action === 'fall') landing(e, p, layout)
     }
@@ -91,13 +93,16 @@ export function infectedPose(e, time, dt, layout) {
   let clip = e.action + e.variant, rate = 1
   let yaw = e.yaw, pitch = 0, roll = 0, y = e.y
   if (e.crawling) {
-    p.buckleAt ??= time
+    p.buckleAt ??= e.crawlAt >= 0 ? e.crawlAt : time
     p.proneTake ??= e.severed & 4 ? '' : '2'
     const elapsed = time - p.buckleAt
     const take = p.proneTake
     if (e.action === 'fall') clip = 'sprawl' + take
     else if (elapsed < .87) clip = 'buckle' + take
-    else if (e.action === 'lunge') clip = 'snatch' + take
+    else if (e.action === 'lunge') {
+      const hand = e.style === 'swipeL' ? '' : e.style === 'swipeR' ? '2' : take
+      clip = 'snatch' + (e.severed & 1 ? '2' : e.severed & 2 ? '' : hand)
+    }
     else if (e.action === 'grab') clip = 'struggle' + take
     else if (e.action === 'shove') clip = 'retreat' + take
     else {
@@ -126,8 +131,12 @@ export function infectedPose(e, time, dt, layout) {
     rate = clamp(p.footSpeed / (stride * e.scale), .08, 2.5)
     roll = -p.turn * 1.14
   } else if (e.action === 'lunge') {
-    // The hands meet the player at 0.53 s, matching the gameplay check.
-    clip = 'reach' + e.variant
+    // The original one-arm takes use opposite leads on the mutant. Match
+    // the side selected by the encounter and the arm still on the model.
+    if (e.style === 'swipeL' || e.style === 'swipeR' || (e.severed & 3)) {
+      const left = e.severed & 1 ? false : e.severed & 2 ? true : e.style === 'swipeL'
+      clip = 'lunge' + (left !== e.mutant ? '2' : '')
+    } else clip = 'reach' + e.variant
   } else if (e.action === 'grab') {
     // A 1.15 s two-handed struggle, including the bite at 0.9 s.
     roll = .72 * sin(t * 5 + e.phase)

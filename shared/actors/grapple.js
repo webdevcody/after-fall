@@ -15,14 +15,21 @@ function reachArm(bones,side) {
   const palmAxis=digits.position.clone().normalize()
   const from=new Vector3(),aim=new Vector3(),pole=new Vector3(),joint=new Vector3()
   const q=new Quaternion(),u=new Quaternion(),l=new Quaternion(),hand=new Quaternion()
-  return (chest,rotation,height,distance,grip,swivel,bite,lead)=>{
+  return (chest,rotation,height,distance,grip,swivel,bite,lead,sweep)=>{
     shoulder.position.z+=(.033-shoulder.position.z)*grip
     shoulder.position.y+=(.144-shoulder.position.y)*grip
     from.copy(shoulder.position).applyQuaternion(rotation).add(chest)
     // Keep one hand high beside the lens, the other lower on the vest.
     // Let fingers tighten separately as each shoulder takes the weight.
     const active=side*lead
-    aim.set(side*(.263+.013*swivel-.02*bite),height-.155+active*.064+.013*swivel-.04*bite,
+    if(sweep!==undefined) {
+      // Draw back wide, cut across the lens, then carry the wrist through.
+      const arc=sin(Math.PI*sweep)
+      const high=lead===0
+      aim.set(side*(high ? .19 : .68-1.16*sweep),
+        height+(high ? .52-1.17*sweep : .14-.48*sweep),
+        .23+arc*clamp(distance-.39,.33,.76)).sub(from)
+    } else aim.set(side*(.263+.013*swivel-.02*bite),height-.155+active*.064+.013*swivel-.04*bite,
       clamp(distance-.324+active*.022,.493,.79)+.012*swivel).sub(from)
     const d=clamp(aim.length(),.205,upper+lower-.007)
     aim.normalize()
@@ -48,6 +55,13 @@ export function grapplePose(actor,bones) {
   let grip=0,first=0,second=0,time=0,generation
   function turn(bone,x,y,z) {
     bone.quaternion.slerp(q.setFromEuler(e.set(x,y,z)),grip)
+  }
+  function chestTransform() {
+    rotation.copy(Pelvis.quaternion)
+    chest.copy(Spine.position).applyQuaternion(rotation).add(Pelvis.position)
+    rotation.multiply(Spine.quaternion)
+    chest.add(scratch.copy(Chest.position).applyQuaternion(rotation))
+    rotation.multiply(Chest.quaternion)
   }
   return (dt,phase)=>{
     Spine.position.copy(waist) // Clear the previous frame’s terrain compensation.
@@ -80,6 +94,22 @@ export function grapplePose(actor,bones) {
       Chest.rotation.z+=.116*shock
       Head.rotation.x-=.24*shock
     }
+    if(action==='lunge' && actor.swipe && !actor.crawling) {
+      const heavy=actor.styleName==='maul'
+      const weight=smoothstep(phase,0,.22)*(1-smoothstep(phase,.62,.96))
+      const sweep=smoothstep(phase,.25,.67)
+      const twist=lead*(.48-1.04*sweep)*weight
+      Chest.rotation.y+=heavy ? twist*.18 : twist
+      Spine.rotation.x+=(heavy ? .54 : .24)*(sweep-.33)*weight
+      Neck.rotation.y-=twist*.28
+      chestTransform()
+      const h=clamp(actor.eyeHeight,1.1,1.6)
+      for(let i=0;i<2;i++) {
+        const side=i===0 ? 1 : -1
+        if(heavy || lead===side)arms[i](chest,rotation,h,actor.distance,weight,0,0,heavy ? 0 : lead,sweep)
+      }
+      return
+    }
     if(!grip && !first && !second)return
     const breath=sin(time*5.37+actor.id),sway=sin(time*3.74+actor.id)
     const pull=sin((time-.325)*Math.PI/1.15)*lead
@@ -94,11 +124,7 @@ export function grapplePose(actor,bones) {
     turn(Neck,-.378+.09*bite,.07*lead-.042*sway,-.074*sway)
     turn(Head,-.335+.034*breath+.206*bite,.063*breath+.046*lead,-.089*sway-.101*pull)
     turn(Jaw,.227+.096*breath-.14*bite,.025*pull,0)
-    rotation.copy(Pelvis.quaternion)
-    chest.copy(Spine.position).applyQuaternion(rotation).add(Pelvis.position)
-    rotation.multiply(Spine.quaternion)
-    chest.add(scratch.copy(Chest.position).applyQuaternion(rotation))
-    rotation.multiply(Chest.quaternion)
+    chestTransform()
     arms[0](chest,rotation,h,actor.distance,lead>0 ? first : second,breath,bite,lead)
     arms[1](chest,rotation,h,actor.distance,lead>0 ? second : first,-breath,bite,lead)
   }

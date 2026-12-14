@@ -17,16 +17,17 @@ for (const name of ['walker', 'mutant']) {
     assert.equal(JSON.parse(native.doc.asset.extras.AIGC).Label, '1')
     assert.deepEqual(native.doc.asset, source.doc.asset)
     assert.deepEqual(native.doc.skins, source.doc.skins)
-    assert.deepEqual(native.doc.images, source.doc.images)
+    assert.deepEqual(native.doc.images.slice(0, source.doc.images.length), source.doc.images)
+    assert.deepEqual(native.doc.textures.slice(0, source.doc.textures.length), source.doc.textures)
     assert.deepEqual(native.doc.animations.slice(0, source.doc.animations.length), source.doc.animations)
     assert.deepEqual(native.bin.subarray(0, source.bin.length), source.bin)
-    assert.ok(native.bytes.length < 4000000)
+    assert.ok(native.bytes.length < 4400000)
   })
 
   test(name + ' partitions every indexed surface once and supplies a skinned cap for each limb', () => {
     const parts = native.doc.meshes[0].primitives
     const original = source.doc.meshes[0].primitives
-    assert.equal(parts.length, name === 'mutant' ? 11 : 9)
+    assert.equal(parts.length, name === 'mutant' ? 11 : 16)
     for (const [slot, part] of parts.entries()) assert.equal(part.material, slot)
     for (const [index, surface] of original.entries()) {
       const visible = index ? parts.slice(9) : parts.slice(0, 5)
@@ -39,6 +40,30 @@ for (const name of ['walker', 'mutant']) {
       assert.equal(native.doc.accessors[a.WEIGHTS_0].count, native.doc.accessors[a.POSITION].count)
       assert.equal(native.doc.accessors[a.JOINTS_0].count, native.doc.accessors[a.POSITION].count)
       assert.ok(native.doc.materials[cap.material].doubleSided)
+    }
+    if (name === 'walker') {
+      const styles = new Set()
+      const atlases = new Set()
+      for (const outfit of parts.slice(9)) {
+        const { POSITION, WEIGHTS_0, JOINTS_0, TEXCOORD_0 } = outfit.attributes
+        assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[WEIGHTS_0].count)
+        assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[JOINTS_0].count)
+        assert.equal(native.doc.accessors[POSITION].count, native.doc.accessors[TEXCOORD_0].count)
+        const panel = native.doc.materials[outfit.material]
+        styles.add(panel.name)
+        // Spawn's painted(c) ignores COLOR_0 on stored models. Keep the
+        // wardrobe in one embedded map so weathering never starts on white.
+        atlases.add(panel.pbrMetallicRoughness.baseColorTexture.index)
+      }
+      assert.equal(styles.size, 7)
+      assert.equal(atlases.size, 1)
+      const [index] = atlases
+      const texture = native.doc.textures[index]
+      assert.ok(texture.source >= source.doc.images.length)
+      const image = native.doc.images[texture.source]
+      assert.equal(image.mimeType, 'image/png')
+      const start = native.doc.bufferViews[image.bufferView].byteOffset
+      assert.equal(native.bin.subarray(start + 1, start + 4).toString(), 'PNG')
     }
   })
 
@@ -81,6 +106,17 @@ for (const name of ['walker', 'mutant']) {
               assert.ok(Math.abs(position('Foot' + side).y - .104) < .014)
               assert.ok(position('Hand' + side).z > .56)
             }
+          }
+        }
+        if (action === 'collapse' || action === 'sprawl') {
+          const terminal = (action === 'collapse' ? 'rest' : 'prone') + variant
+          const hold = model.animations.find(c => c.name === terminal)
+          assert.equal(hold.tracks.length, clip.tracks.length)
+          for (const track of clip.tracks) {
+            const last = track.values.slice(-track.getValueSize())
+            const fixed = hold.tracks.find(t => t.name === track.name)
+            assert.deepEqual(fixed.values.slice(0, last.length), last)
+            assert.deepEqual(fixed.values.slice(last.length), last)
           }
         }
         if (action === 'collapse') {

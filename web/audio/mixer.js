@@ -1,5 +1,6 @@
 import foley from './foley.json'
 import field from './field.json'
+import {physicalCues, sampleRate} from './physical.js'
 
 const files = [
   [new URL('./foley.mp3', import.meta.url), foley],
@@ -58,6 +59,12 @@ function impulse(audio) {
 }
 
 export function createMixer(ctx, audio, bank) {
+  // These cues do not wait for the two recordings or their decoders.
+  for (const [name, samples] of Object.entries(physicalCues())) {
+    const buffer = audio.createBuffer(1, samples.length, sampleRate)
+    buffer.copyToChannel(samples, 0)
+    bank[name] = {buffer, takes:[[0,buffer.duration]], last:-1}
+  }
   const master = audio.createGain()
   master.gain.value = 0
   // Transparent below the knee. Keep the sum of attacks and reflections

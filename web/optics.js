@@ -1,4 +1,4 @@
-import {iris,lens} from '../shared/lighting.js'
+import {iris,lens,injuryVeil} from '../shared/lighting.js'
 import * as T from 'three'
 
 const vertexShader=`
@@ -50,12 +50,12 @@ export function optics(renderer,camera,frame,screen){
   let film
   const uniforms={
     image:{value:null},motion:{value:new T.Vector3()},clock:{value:0},
-    strength:{value:1},fade:{value:0}
+    strength:{value:1},fade:{value:0},injury:{value:0}
   }
   const sensor=quad(uniforms,`
     uniform sampler2D image;
     uniform vec3 motion;
-    uniform float clock,strength,fade;
+    uniform float clock,strength,fade,injury;
     varying vec2 st;
     float noise(vec2 p){
       vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
@@ -80,6 +80,8 @@ export function optics(renderer,camera,frame,screen){
       float lum=dot(col,vec3(.22,.69,.09));
       float grain=noise(gl_FragCoord.xy+clock)-noise(gl_FragCoord.yx-clock-72.);
       col=col*${lens.contrast}-${lens.black}+grain*(${lens.grain}-${lens.attenuation}*lum);
+      float veil=injury*(.59*smoothstep(.09,1.08,4.*dot(d,d))+.09*injury);
+      col=mix(col,col*vec3(.85,.23,.18)+vec3(.36,.005,.008),veil);
       float vignette=(1.-smoothstep(${lens.knee},${lens.edge},rr))*(1.-${lens.falloff}*rr);
       col*=mix(1.,vignette,strength);
       gl_FragColor=vec4(max(col*(1.-fade),vec3(0.)),1.);
@@ -101,6 +103,8 @@ export function optics(renderer,camera,frame,screen){
     lastYaw=y
     lastPitch=x
     lastRoll=z
+    const wound=uniforms.injury
+    wound.value=injuryVeil(mode==='dead'&&s.mode==='playing'?0:wound.value,s,dt)
     mode=s.mode
     uniforms.strength.value=s.mode==='menu'?.58:1
     uniforms.fade.value=s.mode==='dead'?T.MathUtils.smoothstep(s.deathElapsed,.5,1.55)*.86:0

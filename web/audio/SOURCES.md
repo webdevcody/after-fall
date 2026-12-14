@@ -6,7 +6,7 @@ runtime dependency on the parent game. Each JSON entry is an array of takes with
 equal-power loop crossfades. The shorter clips have silence between takes so a
 resampler cannot blend neighbouring sounds.
 
-The standalone Spawn export in `spawn/audio` uses these same recordings and
+The native Spawn export in `spawn/audio` uses these same recordings and
 the game's synthesized cues rendered to 32 kHz mono, 96 kbit/s MP3. Its 20-second
 ambient loop has a two-second equal-power crossfade. The published recording
 credits and license links are also available in `public/THIRD-PARTY.txt`.
@@ -24,5 +24,8 @@ credits and license links are also available in `public/THIRD-PARTY.txt`.
 - [Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney.
 - [Wet impacts](https://opengameart.org/content/8-wet-squish-slurp-impacts) by Independent.nu, [Impact](https://opengameart.org/content/impact) by qubodup and [Fleshy Bone Break](https://opengameart.org/content/fleshy-bone-breaksnap-sfx) by Zane Little Music.
 
-The wind drones, heartbeat, bells, electrical noises, wave siren, struggle breaths,
+The wind drones, bells, electrical noises, wave siren, struggle breaths,
 pickup chimes and street reflections are synthesized at runtime in Web Audio.
+The heartbeat and enemy swipe use the original waveforms in [physical.js](physical.js).
+Web Audio synthesizes them on first use. The corresponding native MP3s use the
+same 32 kHz samples, and both versions use [the same timing](../../shared/trauma.js).

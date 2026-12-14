@@ -67,6 +67,29 @@ for(const kind of ['walker','mutant']) {
     }
   })
 
+  test(kind+' reaches across the camera on contact and carries the swing through',()=>{
+    for(const styleName of ['swipeL','swipeR','maul']) {
+      const {actor,pose,point,action}=build(0)
+      const strikeSide=styleName==='swipeR' ? -1 : 1
+      Object.assign(actor,{styleName,strikeSide,swipe:true,eyeHeight:1.51,distance:1.05,profile:{contact:.33}})
+      pose(.03)
+      action('lunge',.81)
+      const samples=[]
+      for(let frame=1;frame<=45;frame++) {
+        actor.elapsed=frame*.01
+        pose(.01)
+        if([20,33,45].includes(frame))samples.push(point(strikeSide<0?'HandR':'HandL').divideScalar(actor.scale))
+      }
+      const [windup,contact,finish]=samples
+      if(styleName==='maul') {
+        assert.ok(windup.y-finish.y>.6 && contact.z>.65)
+      } else {
+        assert.ok(windup.x*strikeSide>.44 && finish.x*strikeSide<-.25)
+        assert.ok(Math.abs(contact.x)<.18 && contact.z>.8)
+      }
+    }
+  })
+
   test(kind+' settles on both feet after an abrupt stop and pivot',()=>{
     for(const id of [0,1]) {
       const {actor,pose,point,action}=build(id)

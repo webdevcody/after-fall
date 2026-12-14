@@ -66,7 +66,9 @@ export function motionDriver(actor,bones,animations,height) {
     idleTime+=dt*(.92+.032*(actor.id%7))
     if(sequence!==actor.sequence) {
       const options=clips.get(source)
-      const choice=turns[action]??actor.id
+      // The two rigs index the left-leading take in opposite order.
+      const choice=action==='lunge' && actor.swipe && actor.styleName!=='maul' ?
+        Number((actor.strikeSide>0)!==actor.mutant) : turns[action]??actor.id
       turns[action]=choice+1
       current=options[choice%options.length]
       age=sequence<0 ? 1 : 0
@@ -83,7 +85,13 @@ export function motionDriver(actor,bones,animations,height) {
     age+=dt
     const instant=action==='walk' ? actor.gait%1 :
       source==='idle' ? (idleTime/current.duration)%1 : min(1,elapsed/duration)
-    const time=current.duration*instant
+    // The authored clip meets the player at 46%. Retime both halves so the
+    // reach and follow-through always meet the shared gameplay contact beat.
+    const contact=actor.profile?.contact
+    const phase=action==='lunge' && contact>0 && contact<duration ?
+      elapsed<contact ? impactPhase*elapsed/contact :
+        impactPhase+(1-impactPhase)*min(1,(elapsed-contact)/(duration-contact)) : instant
+    const time=current.duration*phase
     for(const ch of channels.values()) ch.target.copy(ch.rest)
     for(const {channel,sample} of current.tracks) channel.target.fromArray(sample.evaluate(time))
     // On a shove the torso recoils while the legs take backward steps.
@@ -137,7 +145,7 @@ export function motionDriver(actor,bones,animations,height) {
     bones.Head.rotation.y+=look*.52*fade
     bones.Chest.rotation.y+=look*.28*fade
     bones.Chest.rotation.z-=lean*fade
-    grasp(dt,instant)
+    grasp(dt,phase)
     plant(dt,fade)
   }
 }
