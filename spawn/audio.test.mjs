@@ -10,6 +10,7 @@ const source = readFileSync(new URL('./native/audio.js', import.meta.url), 'utf8
 // the actual adapter, arena layout, run logic, state transitions and clock.
 const adapter = source.replace("import { sound } from 'lib/sound'",
   'let sound; export function install(fn) { sound = fn }')
+  .replace('../../shared/trauma.js', new URL('../shared/trauma.js', import.meta.url).href)
 const { install, audio, mix } = await import('data:text/javascript,' + encodeURIComponent(adapter))
 const calls = []
 install((path, where, options) => {
@@ -114,4 +115,116 @@ test('interruption stops a reload and simultaneous contacts share a cue', () => 
   mix(game, .05)
   assert.equal(played('kill').length, 1)
   assert.equal(played('hit').length, 0)
+})
+
+function multiplayer() {
+  mix(null,0)
+  calls.length = 0
+  const clocks = { shotAt:-100, swingAt:-100, shoveAt:-100, reloadAt:-100,
+    pickupAt:-100, hurtAt:-100, growlAt:-100, hitAt:-100, killAt:-100 }
+  const base = { ...clocks, x:0, y:0, z:0, grounded:true, mode:'playing',
+    weapon:'pistol', speed:0, health:100, moving:false }
+  const own = { ...base, seat:0, id:10, own:true }
+  const ally = { ...base, seat:1, id:22, x:3, health:1, shotAt:25.9 }
+  const state = { ...base, time:26, wave:2, roster:[own,ally] }
+  const game = { state, feet:{x:0,y:0,z:0}, enemies:[] }
+  const tick = (dt = 1/60) => { state.time += dt; mix(game,dt) }
+  mix(game,0)
+  return { state, ally, own, tick, game }
+}
+
+test('late joins, repeated snapshots and seat changes do not replay sound', () => {
+  const { state, ally, own, tick } = multiplayer()
+  assert.equal(played('pistol').length,0)
+  assert.equal(played('thunder').length,0)
+  ally.shotAt = own.shotAt = state.shotAt = state.time
+  for (let i=0; i<10; i++) tick()
+  assert.deepEqual(played('pistol').map(v=>v.where),[undefined,[1,3,1.32,0]])
+  ally.moving = true
+  ally.z = -.97
+  tick()
+  assert.deepEqual(latest('step').where,[1,3,0,-.97])
+  ally.reloading = true
+  ally.reloadAt = state.time
+  tick()
+  assert.ok(latest('reload').playing)
+  ally.id = 28
+  ally.reloadAt = ally.shotAt = state.time
+  tick()
+  assert.equal(played('reload').length,1)
+  assert.equal(latest('reload').playing,false)
+  assert.equal(played('pistol').length,2)
+  state.mode = 'paused'
+  tick()
+  ally.shotAt = state.shotAt = state.time
+  tick()
+  assert.equal(active().length,0)
+  state.mode = 'playing'
+  tick()
+  assert.equal(played('pistol').length,2)
+})
+
+test('only personal injuries change the heartbeat, with no tail after recovery or mute', () => {
+  const { state, ally, tick } = multiplayer()
+  ally.hurtAt = state.time
+  ally.grabbed = true
+  for (let i=0; i<70; i++) tick()
+  for (const name of ['heartbeat','bite','struggle']) assert.equal(played(name).length,0)
+  state.health = 88
+  state.hurtAt = state.time
+  for (let i=0; i<15; i++) tick()
+  assert.equal(played('bite').length,1)
+  const first = latest('heartbeat')
+  assert.ok(first.playing && !first.where && !first.loop)
+  state.health = 8
+  for (let i=0; i<260; i++) {
+    tick()
+    assert.equal(active().filter(v=>v.name==='heartbeat').length,1)
+  }
+  assert.ok(latest('heartbeat').gain > first.gain)
+  assert.ok(played('heartbeat').length>10)
+  state.health = 100
+  tick()
+  assert.ok(!latest('heartbeat').playing)
+  state.muted = true
+  state.health = 24
+  state.hurtAt = state.time
+  tick()
+  assert.equal(active().length,0)
+  state.muted = false
+  tick()
+  assert.equal(played('bite').length,1)
+  state.mode = 'dead'
+  tick()
+  assert.deepEqual(active().map(v=>v.name),['death'])
+})
+
+test('swipes pass the player before contact, a grab or interrupted attack makes no swish', () => {
+  const { state, game, tick } = multiplayer()
+  const attacker = {x:1,y:0,z:1, action:'lunge', hp:60, speed:0,
+    actionAt:state.time, impact:state.time+.46, until:state.time+1, style:'swipeL'}
+  game.enemies.push(attacker)
+  for (let i=0;i<21;i++) tick()
+  assert.equal(played('swipe').length,0)
+  tick()
+  assert.deepEqual(latest('swipe').where,[1,1,0,1])
+  for (const style of ['grab','maul']) {
+    Object.assign(attacker,{actionAt:state.time,impact:state.time+.59,until:state.time+1.3,style})
+    for(let i=0;i<85;i++) {
+      if (style==='maul' && i===15) attacker.action='hit'
+      tick()
+    }
+  }
+  assert.equal(played('swipe').length,1)
+})
+
+test('simultaneous contacts and growls use the matching world positions', () => {
+  const {state, game, tick} = multiplayer()
+  game.enemies.push({id:6,x:1,y:0,z:3,hp:12,hitBy:22,hitAt:state.time},
+    {id:7,x:3,y:0,z:4,hp:40,hitBy:10,hitAt:state.time,hitX:3.2,hitY:.97,hitZ:3.8})
+  state.hitAt = state.growlAt = state.time
+  state.growlId = 6
+  tick()
+  assert.deepEqual(latest('hit').where,[1,3.2,.97,3.8])
+  assert.deepEqual(latest('growl').where,[1,1,0,3])
 })

@@ -3,6 +3,7 @@ import {records,keepRecords} from './records.js'
 import * as T from 'three'
 import {atmosphere} from './atmosphere.js'
 import {controls} from './controls.js'
+import {regain,strikeGrace} from '../shared/combat.js'
 import {playerState,playerActions} from '../shared/campaign.js'
 import {director,pointsForKill,spawnPicker,waveAt,waveBonus} from '../shared/director.js'
 import {move,visible} from '../shared/navigation.js'
@@ -57,7 +58,8 @@ function notify(message){
 }
 function damage(amount,position){
   if(state.mode!=='playing'||invulnerable>0||dev.invincible)return
-  invulnerable=.38
+  invulnerable=strikeGrace
+  state.hurtAt=state.time
   state.health=Math.max(0,state.health-amount)
   emit('hurt',{amount,position})
   if(!state.health){
@@ -113,7 +115,7 @@ async function load(menu){
     ctx.viewmodel?.dispose?.()
     ctx.survivors?.dispose?.()
     ctx.viewmodel=ctx.survivors=null
-    Object.assign(state,playerState())
+    Object.assign(state,playerState(),{hurtAt:-100})
     if(!ctx.level){
       render?.dispose()
       ctx.scene=new T.Scene()
@@ -195,6 +197,7 @@ function frame(now=0){
     state.time+=dt
     storm()
     invulnerable-=dt
+    if(!state.grabbed)state.health=regain(state.health,state.time-state.hurtAt,dt)
     if((messageTime-=dt)<=0)state.message=''
     control.update(dt)
     actions.update(dt)

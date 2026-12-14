@@ -88,6 +88,7 @@ export function supplies(ctx,actions,items){
         nearest.readyAt=s.time+pickupCooldown(type)
         emit('pickup',{type,amount})
         s.prompt=''
+        if(type==='health')return 'Medical kit used'
         return label+(nearest.special&&!refill?' acquired':' +'+amount)
       }
       return 'Supplies full'

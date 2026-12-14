@@ -2,6 +2,7 @@ import {createAmbience} from './ambience.js'
 import {playerSounds} from './audio/actions.js'
 import {between, createMixer, loadRecordings, shelterAt} from './audio/mixer.js'
 import {createPerspective} from './audio/perspective.js'
+import {createPulse} from '../shared/trauma.js'
 
 export function createSoundscape(ctx) {
   const {state} = ctx
@@ -9,8 +10,9 @@ export function createSoundscape(ctx) {
   const controller = new AbortController()
   const voices = new WeakMap()
   const nextCue = new Map()
+  const pulse = createPulse()
   let audio, mixer, actions, ambience, perspective, loaded = false
-  let muted = state.muted, mode = state.mode, foot = 1, beat = 0, lastUI = -1
+  let muted = state.muted, mode = state.mode, foot = 1, lastUI = -1
   let step, growl
   const ready = loadRecordings(bank, controller.signal).then(() => {
     loaded = true
@@ -116,13 +118,14 @@ export function createSoundscape(ctx) {
         perspective?.reset()
         step = growl = null
         nextCue.clear()
-        beat = 0
+        pulse.reset()
       }
       return
     }
     if (name === 'mute') {
       muted = data.muted
       mixer?.mute(muted)
+      pulse.reset()
       step = growl = null
       if (audio && !muted) click(.14, true)
       return
@@ -131,6 +134,7 @@ export function createSoundscape(ctx) {
     if (name === 'start') {
       ambience?.reset()
       perspective?.reset()
+      pulse.reset()
     }
     if (mode === 'playing') actions.event(name,data)
     if (muted) return
@@ -177,10 +181,17 @@ export function createSoundscape(ctx) {
         if (growl?.data.position === position) growl = null
         if (allow('attack',.27)) voice('attack',data,.4)
         break
+      case 'swipe':
+        if (allow('swipe',.12)) {
+          const rate = data.style === 'maul' ? .81 : between(.94,1.08)
+          play('swipe', .47, {position, rate})
+        }
+        break
       case 'enemyStep': step = nearest(step,data,name,10); break
       case 'hurt':
         mixer.duck(.58)
         thud(.29)
+        if (!state.grabbed) play('cloth',.37,{rate:between(.76,.96), bed:true})
         play('hurt', .4, {rate:between(.85,.95), delay:.037})
         break
       case 'step': footfall(data); break
@@ -202,12 +213,8 @@ export function createSoundscape(ctx) {
     }
     step = growl = null
     ambience?.update(dt,time)
-    if (state.health < 35 && state.health > 0 && (beat -= dt) <= 0) {
-      const level = .13 - state.health * .002
-      thud(level)
-      thud(level*.71, .156)
-      beat = .54 + .009 * state.health
-    }
+    const beat = pulse.advance(state.health, dt)
+    if (beat) mixer.play('heartbeat', beat, {bed:true})
   }
 
   function dispose() {

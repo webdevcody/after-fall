@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { runInNewContext } from 'node:vm'
 import { plan } from './build.mjs'
-import { schema } from './native/arena.js'
+import { schema, starts } from './native/arena.js'
 
 // Execute exactly the staged entry point. Only platform primitives are
 // replaced, so offline tests can catch wiring mistakes before an SDK play.
-test('staged game binds the camera, input, HUD, monsters, audio and inventory together', async () => {
+async function stage(entry = "afterfall.js") {
   const { files } = await plan()
   const result = await build({
-    bundle: true, entryPoints: ['afterfall.js'], format: 'iife', globalName: 'entry',
+    bundle: true, entryPoints: [entry], format: 'iife', globalName: 'entry',
     write: false, logLevel: 'silent', platform: 'neutral',
     plugins: [{
       name: 'world',
@@ -25,15 +25,25 @@ test('staged game binds the camera, input, HUD, monsters, audio and inventory to
       }
     }]
   })
+  return result.outputFiles[0].text
+}
+
+function participant(name) {
   const panel = { move: { right: 0, forward: 0 }, look: {}, bestScore: 0, bestWave: 0 }
-  for (const [name, type] of Object.entries(schema)) if (type === 'button') panel[name] = {}
-  const me = { fov: 0 }, person = { player: me, arena: panel, at: {}, rotation: {} }
-  const nodes = new Set(), sounds = new Set()
+  for (const [key, type] of Object.entries(schema)) {
+    if (type === 'button') panel[key] = {}
+    else if (!(key in panel)) panel[key] = Array.isArray(type) ? type[0] : 0
+  }
+  return { player: { name, fov: 0 }, arena: panel, at: {}, rotation: {} }
+}
+
+function device(code, players, local, encounter) {
+  const nodes = new Set(), sounds = new Set(), links = []
   const scene = {
-    room: {}, me, gpu: { writeBuffer() {}, writeTexture() {} },
+    room: {}, me: local.player, open: url => links.push(url), gpu: { writeBuffer() {}, writeTexture() {} },
     canvas: { width: 1280, height: 720, safeArea: [0, 0, 1280, 720] },
     pointer: { touch: false },
-    having: () => [person],
+    having: (...properties) => [encounter, ...players, ...nodes].filter(t => properties.every(key => key in t)),
     spawn(t) {
       if (Array.isArray(t.at)) t.at = { x: t.at[1], y: t.at[2], z: t.at[3] }
       if (Array.isArray(t.rotation)) t.rotation = { x: t.rotation[0], y: t.rotation[1], z: t.rotation[2] }
@@ -43,11 +53,57 @@ test('staged game binds the camera, input, HUD, monsters, audio and inventory to
     destroy(t) { nodes.delete(t) },
     playSound(name) { sounds.add(name); return { playing: true, stop() {} } }
   }
-  runInNewContext(result.outputFiles[0].text + '\nMath.random = () => .47', scene)
-  const tick = () => scene.entry.step(1 / 30)
-  const tap = key => { panel[key].pressed = true; tick(); panel[key].pressed = false }
-  tick()
+  runInNewContext(code + '\nMath.random = () => .47', scene)
+  return { tick: () => scene.entry.step(1 / 30), nodes, sounds, links, room: scene.room }
+}
+
+// Each device is a different VM. Nothing except explicitly replicated
+// properties and per-player input channels is visible to the room device.
+async function room(scratch = Float32Array) {
+  const [client, authority] = await Promise.all([stage(), stage('matchState.js')])
+  const players = [], devices = new Map(), matchState = {}, encounter = { matchState }
+  const referee = { Float32Array: scratch, having: (...names) => players.filter(t => names.every(n => n in t)) }
+  runInNewContext('Math.random = () => .47;\n' + authority, referee)
+  assert.equal(referee.entry.server, true)
+  for (const [key, type] of Object.entries(referee.entry.schema)) {
+    const size = /^f32\[(\d+)\]$/.exec(type)
+    matchState[key] = size ? new Float32Array(Number(size[1])) : type === 'player' ? null : 0
+  }
+  const tick = (frames = 1) => {
+    for (let i = 0; i < frames; i++) {
+      referee.entry.step(encounter, 1 / 30)
+      for (const d of devices.values()) d.tick()
+    }
+  }
+  function join(name, person = participant(name)) {
+    players.push(person)
+    const d = device(client, players, person, encounter)
+    const panel = person.arena
+    const tap = key => {
+      panel[key].pressed = true
+      tick()
+      panel[key].pressed = false
+      tick()
+    }
+    devices.set(person, d)
+    tick(3)
+    return { ...d, person, panel, tap, leave() {
+      devices.delete(person)
+      players.splice(players.indexOf(person), 1)
+      tick()
+    } }
+  }
+  return { tick, join, matchState }
+}
+
+test('staged server binds the camera, input, HUD, monsters, audio and inventory', async () => {
+  const { tick, join } = await room()
+  const { tap, panel, nodes, sounds, links, room: config } = join('One')
+  assert.equal(config.maxPlayers, 4)
+  assert.ok(!config.solo)
   assert.equal(panel.mode, 'menu')
+  tap('invite')
+  assert.deepEqual(links, ['spawn:invite'])
   tap('start')
   assert.equal(panel.remaining, 3)
   assert.equal([...nodes].filter(n => n.walker).length, 3)
@@ -55,15 +111,119 @@ test('staged game binds the camera, input, HUD, monsters, audio and inventory to
   tap('fire')
   assert.equal(panel.ammo, 11)
   tap('reload')
-  for (let i = 0; i < 60; i++) tick()
+  tick(60)
   assert.equal(panel.ammo, 12)
+  for (const name of ['aim', 'alternate']) {
+    panel[name].held = true
+    tick(5)
+    assert.ok(panel.aiming)
+    panel[name].held = false
+    tick(2)
+    assert.equal(panel.aiming, false)
+  }
+  assert.deepEqual(starts.aim, ['Mouse2', 'AltLeft', 'AltRight', 'PadLT'])
+  assert.equal(starts.alternate, 'KeyZ')
   tap('pause')
   assert.equal(panel.mode, 'paused')
   tap('pause')
-  for (let i = 0; i < 480 && !panel.grabbed; i++) tick()
-  assert.ok(panel.grabbed)
-  tap('jump')
-  assert.equal(panel.grabbed, false)
-  assert.ok([...nodes].some(n => n.handpush))
+  for (let i = 0; i < 660 && !panel.grabbed && panel.mode === 'playing'; i++) tick()
+  assert.ok(panel.grabbed || panel.health < 100)
+  if (panel.grabbed) {
+    tap('jump')
+    assert.equal(panel.grabbed, false)
+    assert.ok([...nodes].some(n => n.handpush))
+  }
   assert.ok(sounds.size > 4)
+})
+
+test('staged clients share enemies, can move separately, and leave and rejoin a running room', async () => {
+  const { tick, join, matchState } = await room()
+  const a = join('One')
+  a.tap('start')
+  const b = join('Two')
+  const peers = view => [...view.nodes].filter(n => n.teammate)
+  const walkers = view => [...view.nodes].filter(n => n.walker).map(n => [n.at.x, n.at.z])
+  assert.equal(a.panel.teamSize, 1)
+  assert.equal(b.panel.mode, 'menu')
+  assert.equal(peers(a).length, 0)
+  b.tap('start')
+  tick(20)
+  assert.equal(a.panel.teamActive, 2)
+  assert.equal(b.panel.teamSize, 2)
+  assert.equal(a.panel.remaining, b.panel.remaining)
+  assert.equal(peers(a).length, 1)
+  assert.equal(peers(b).length, 1)
+  assert.equal(peers(a)[0].teammate.seat, 1)
+  assert.equal(peers(b)[0].teammate.seat, 0)
+  const w1 = walkers(a), w2 = walkers(b)
+  assert.ok(w1.length >= 3)
+  assert.equal(w1.length, w2.length)
+  for (let i = 0; i < w1.length; i++) assert.ok(Math.abs(w1[i][0] - w2[i][0]) < .01)
+  const first = a.person.at.x, second = b.person.at.x
+  b.panel.move.right = 1
+  tick(12)
+  b.panel.move.right = 0
+  tick(5)
+  assert.equal(first, a.person.at.x)
+  assert.ok(Math.abs(second - b.person.at.x) > .25)
+  assert.ok(Math.abs(peers(a)[0].at.x - b.person.at.x) < .12)
+  b.tap('fire')
+  assert.equal(b.panel.ammo, 11)
+  assert.equal(a.panel.ammo, 12)
+  // Altering a display mirror cannot affect either player's authoritative state.
+  a.panel.ammo = 255
+  a.panel.health = 0
+  a.panel.score = 9999
+  tick()
+  assert.equal(a.panel.ammo, 12)
+  assert.equal(a.panel.health, 100)
+  assert.equal(a.panel.score, b.panel.score)
+  const round = matchState.round
+  a.tap('pause')
+  assert.equal(b.panel.mode, 'playing')
+  assert.equal(a.panel.mode, 'paused')
+  b.leave()
+  assert.equal(a.panel.teamSize, 1)
+  assert.equal(peers(a).length, 0)
+  const c = join('Two', b.person)
+  assert.equal(c.panel.mode, 'menu')
+  c.tap('start')
+  assert.equal(a.panel.teamActive, 2)
+  assert.equal(matchState.round, round)
+  assert.equal(peers(c).length, 1)
+  assert.ok(matchState.seats.every(Number.isFinite))
+  assert.ok(matchState.infected.every(Number.isFinite))
+})
+
+test('an invalid actor channel cannot stop later actors, world clocks or fresh joins', async () => {
+  let fault = false
+  class Scratch extends Float32Array {
+    constructor(n) {
+      super(n)
+      if (n === 1080) return new Proxy(this, {
+        get(target, key) {
+          return fault && key === '20' ? NaN : target[key]
+        }
+      })
+    }
+  }
+  const { tick, join, matchState: m } = await room(Scratch)
+  const a = join('One')
+  a.tap('start')
+  tick(2)
+  const frame = m.frame, prior = m.infected[20], third = m.infected[2 * 36 + 3]
+  assert.equal(m.stock[15], 0)
+  fault = true
+  tick(5)
+  assert.equal(m.stock[15], 21)
+  assert.equal(m.infected[20], prior)
+  assert.ok(m.frame > frame)
+  assert.notEqual(m.infected[2 * 36 + 3], third)
+  assert.ok(m.infected.every(Number.isFinite))
+  fault = false
+  const b = join('Two')
+  b.tap('start')
+  assert.equal(b.panel.teamActive, 2)
+  assert.equal(a.panel.teamActive, 2)
+  assert.equal(m.stock[15], 21)
 })

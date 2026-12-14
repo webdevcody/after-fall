@@ -1,4 +1,4 @@
-import {iris as exposure,lens as optics,beam,duskTime} from '../../shared/lighting.js'
+import {iris as exposure,lens as optics,beam,duskTime,injuryVeil} from '../../shared/lighting.js'
 // The flashlight is a single shadow-casting lamp. Its transform and the
 // suspended moisture in the shader use the very same lagged direction.
 export const schema = 'bool'
@@ -88,9 +88,17 @@ export function weather(game, layout, dt) {
       'light/lamp': { intensity: 0, range: beam.range, angle: 2 * beam.halfAngle, castShadow: true }
     })
   }
-  if (!torch || game.state.mode === 'paused') return
+  if (!torch) return
   const s = game.state, p = game.camera.position, r = game.camera.rotation
   const t = s.time, step = max(0, min(dt, .1))
+  const previous = lastMode === 'dead' && s.mode === 'playing' ? 0 : weatherData[11]
+  weatherData[11] = injuryVeil(previous, s, step, me.reduceFlashing || me.reduceMotion)
+  if (s.mode === 'paused') {
+    // Opening options in a live squad still leaves this player exposed.
+    if (s.teamSize > 1) gpu.writeBuffer(weatherData)
+    return
+  }
+
   const moving = me.reduceMotion ? 0 : s.moving ? (s.running ? 1 : .54) : .11
   const cadence = s.running ? 11.6 : 7.5
   const bias = s.aiming ? beam.aim : 1
@@ -125,7 +133,6 @@ export function weather(game, layout, dt) {
   weatherData[8] = lx
   weatherData[9] = ly
   weatherData[10] = lz
-  weatherData[11] = min(1, max(0, 1 - (t - (s.hurtAt ?? -10)) / .52))
   weatherData[12] = r.x
   weatherData[13] = r.y
   const death = min(1, max(0, ((s.deathElapsed ?? 0) - .5) / 1.05))
@@ -343,16 +350,17 @@ fn post(c: vec3f, uv: vec2f) -> vec3f {
     + .58 * afRain(air * vec2f(173., 29.) - vec2f(0., t * 17.7)) * smoothstep(4.4, 6.1, d);
   let beam = weatherFrame.beam.w * exp(-dot(offset, offset) * 16.);
   let wet = weatherFrame.clock.w * drops * (.021 + beam * .07 + weatherFrame.clock.y * .07);
-  let bleed = weatherFrame.source.w * smoothstep(.17, 1., rr);
-  let capture = col * iris * (1. - contact*.13) + wet * vec3f(.56, .73, .79)
-    + vec3f(.082, .003, .001) * bleed;
+  let capture = col * iris * (1. - contact*.13) + wet * vec3f(.56, .73, .79);
   let film = pow(afFilm(capture), vec3f(1. / 2.2));
   let pixel = uv * resolution;
   let grain = afNoise((floor(pixel)+weatherFrame.sensor.x) / 128.).r -
     afNoise((floor(pixel.yx)-weatherFrame.sensor.x - 72.) / 128.).g;
   let negative = film * ${optics.contrast} - ${optics.black} + grain * (${optics.grain} - ${optics.attenuation} * dot(film, weights));
+  let injury = weatherFrame.source.w;
+  let veil = injury * (.59 * smoothstep(.09, 1.08, 4. * dot(offset, offset)) + .09 * injury);
+  let tinted = mix(negative, negative * vec3f(.85, .23, .18) + vec3f(.36, .005, .008), veil);
   let vignette = (1. - smoothstep(${optics.knee}, ${optics.edge}, rr)) * (1. - ${optics.falloff} * rr);
   let optical = mix(1., vignette, strength) * (1. - weatherFrame.view.z);
-  return pow(max(negative * optical, vec3f(0.)), vec3f(2.2));
+  return pow(max(tinted * optical, vec3f(0.)), vec3f(2.2));
 }
 `

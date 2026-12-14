@@ -96,6 +96,20 @@ test('native weather tracks a single torch and freezes capture values on pause',
   state.deathElapsed=1.56
   weather(game,{},1/60)
   assert.ok(Math.abs(buffers.weatherFrame[14]-.86)<1e-5)
+  state.mode='playing'
+  state.health=100
+  weather(game,{},1/60)
+  assert.equal(buffers.weatherFrame[11],0)
+  state.health=35
+  for(let i=0;i<60;i++)weather(game,{},1/60)
+  const tint=buffers.weatherFrame[11]
+  assert.ok(tint>.5 && tint<1)
+  state.mode='paused'
+  state.teamSize=2
+  state.health=100
+  weather(game,{},1/60)
+  assert.ok(buffers.weatherFrame[11]>0 && buffers.weatherFrame[11]<tint)
+  state.mode='playing'
   weather({...game},{},1/60)
   assert.equal(lamps.length,2)
   assert.deepEqual(gone,[lamp])

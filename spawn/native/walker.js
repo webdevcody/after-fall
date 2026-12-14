@@ -11,6 +11,13 @@ fn keep(c: VertexOutput) -> bool {
   let slot = u32(c.slot);
   let lost = u32(injury_lost(c.thing));
   let piece = u32(injury_piece(c.thing));
+  let style = u32(injury_style(c.thing));
+  // Walker slots 9..15 hold seven alternative skinned outfits. Mutants
+  // retain their original growth surfaces at 9 and 10. A loose arm or leg
+  // never gets a copy of the upper-body garment or headwear.
+  if (slot >= 9u && style != 8u) {
+    return piece == 0u && slot == 8u + style;
+  }
   if (slot == 0u || slot == 9u) { return piece == 0u; }
   let bit = select(1u << ((slot - 1u) % 4u), 1u, slot == 10u);
   if (piece != 0u) { return piece == bit; }
@@ -18,7 +25,35 @@ fn keep(c: VertexOutput) -> bool {
   return ((lost & bit) != 0u) == cap;
 }
 fn fragment(c: VertexOutput) -> Lit {
-  let cloth = painted(c).rgb;
+  var cloth = painted(c).rgb;
+  let style = u32(injury_style(c.thing));
+  let slot = u32(c.slot);
+  if (style > 0u && style < 8u) {
+    if (slot >= 9u) {
+      // Edge scuff, fine weave and dark rain stains follow the panel UVs.
+      let grain = afNoise(c.uv * vec2f(4.8, 1.94));
+      let stains = afNoise(c.uv * vec2f(.28, .089) + vec2f(.062 * f32(style), .32));
+      let mud = smoothstep(.53, .84, stains.r * .67 + grain.y * .33);
+      let pattern = .68 + .41 * grain.r + .16 * sin(c.uv.x * 1730.) * grain.b;
+      cloth = mix(cloth, cloth * vec3f(.29, .09, .055), mud * .76) * pattern;
+    } else if (slot <= 4u) {
+      // Keep the worker's wrinkles, old bloodstains and face detail.
+      let shades = array<vec3f,8>(
+        vec3f(1.), vec3f(.048,.078,.09), vec3f(.18,.133,.043), vec3f(.114,.254,.227),
+        vec3f(.029,.053,.09), vec3f(.275,.233,.161), vec3f(.069,.081,.056), vec3f(.077,.031,.037));
+      let skin = array<vec3f,8>(
+        vec3f(1.), vec3f(.83,.74,.67), vec3f(.78,.85,.69), vec3f(.71,.85,.87),
+        vec3f(.69,.59,.53), vec3f(1.,.91,.72), vec3f(.69,.78,.6), vec3f(.79,.66,.74));
+      let rust = smoothstep(1.26, 1.88, cloth.r / (.002 + cloth.g));
+      let dye = rust * smoothstep(.95, 1.32, cloth.g / (.001 + cloth.b)) *
+        (1. - smoothstep(.062, .13, cloth.g)) * smoothstep(.016, .053, cloth.r);
+      let denim = smoothstep(1.09, 1.61, cloth.b / (.003 + cloth.r)) *
+        (1. - smoothstep(.08, .17, cloth.r));
+      let fabric = shades[style] * (.47 + cloth.r * 1.83);
+      cloth = mix(cloth * skin[style], fabric, dye * .94);
+      cloth *= mix(vec3f(1.), vec3f(.6) + 3.1 * shades[style], denim);
+    }
+  }
   let view = normalize(camera.at - c.at);
   let rim = 1. - clamp(dot(c.normal, view), 0., 1.);
   let sky = .65 + .35 * c.normal.y;

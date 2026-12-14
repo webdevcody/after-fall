@@ -1,5 +1,9 @@
-export const schema = { lost: 'u8', piece: 'u8' }
+export const schema = { lost: 'u8', piece: 'u8', style: 'u8' }
 export const local = true
+
+export function styleOf(e) {
+  return e.mutant ? 8 : e.id & 7
+}
 
 // One GLB per species. The material mask shows just the removed part on a
 // short-lived, independently tumbling copy. No extra model downloads.
@@ -11,18 +15,18 @@ export function clearParts() {
   fragments.length = 0
 }
 
-export function detach(e, bit) {
+export function detach(e, bit, time) {
   if (fragments.length >= 8) destroy(fragments.shift().thing)
   const arm = bit < 4, side = (bit === 1 || bit === 4) ? 1 : -1
   const scale = e.scale
   const data = {
     at: [1, e.x, e.y, e.z], size: [.72 * scale, scale * (e.mutant ? 1.811 : 1.8), .65 * scale],
-    rotation: [0, Math.PI + e.yaw, 0], passable: true, injury: { lost: 0, piece: bit }
+    rotation: [0, Math.PI + e.yaw, 0], passable: true, injury: { lost: 0, piece: bit, style: styleOf(e) }
   }
   const thing = e.mutant ? spawn({ ...data, mutant: true }) : spawn({ ...data, walker: true })
   const outward = side * (arm ? .41 : .16) * scale
   const cs = cos(e.yaw), sn = sin(e.yaw)
-  const nearGround = e.crawling && e.pose?.buckleAt != null
+  const nearGround = e.crawling && time - e.crawlAt > .56
   fragments.push({
     thing, arm, side, scale, yaw: e.yaw, elapsed: 0,
     x: e.x + cs * outward, y: e.y + (nearGround ? .25 : arm ? 1.08 : .38) * scale,

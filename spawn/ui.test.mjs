@@ -27,6 +27,7 @@ function draw(changes={},control=buttons){
   return signals
 }
 const visible=()=>created.filter(box=>!box.style.includes('display:none'))
+const noHealth=()=>assert.ok(!visible().some(b=>/\bHP\b|\bHEALTH\b|^\+\s*\d+\s*HP/.test(b.text)))
 function find(text){
   const box=visible().find(b=>b.text.includes(text))
   assert.ok(box,'Missing box '+text)
@@ -63,7 +64,7 @@ test('quiet exploration, temporary status and weapon feedback follow the run',()
   find('0:38')
   find('SCORE  1375')
   find('12 / 48')
-  find('100 HP')
+  noHealth()
   draw({weapon:'knife',weaponAt:51.7})
   find('KNIFE')
   assert.equal(visible().filter(b=>b.text==='KNIFE').length,1)
@@ -71,8 +72,8 @@ test('quiet exploration, temporary status and weapon feedback follow the run',()
   find('RELOADING')
   draw({ammo:3,shotAt:51.9,hurtAt:51.8,health:38})
   find('3 / 48')
-  find('38 HP')
-  assert.ok(visible().some(b=>b.style.includes('box-shadow:inset')))
+  noHealth()
+  assert.ok(!visible().some(b=>b.style.includes('box-shadow:inset')))
   draw({time:59,health:38})
   assert.equal(visible().length,0)
 })
@@ -147,7 +148,7 @@ test('phone buttons respect the thumb area and discard hidden presses',()=>{
   draw(); draw()
   find('WAVE 02')
   find('SCORE  1375')
-  find('100 HP')
+  noHealth()
   find('12 / 48')
   find('LIGHT').press.pressed=true
   assert.equal(draw().light,true)
@@ -159,6 +160,105 @@ test('phone buttons respect the thumb area and discard hidden presses',()=>{
   shove.press.pressed=true
   assert.equal(draw({grabbed:true}).jump,true)
   pointer.touch=false
+  canvas.width=1280; canvas.height=720; canvas.safeArea=[0,0,1280,720]
   draw()
   assert.ok(pads.every(box=>box.style.includes('pointer-events:none')))
+})
+
+const squad={
+  coop:true,maxPlayers:4,teamSize:3,teamActive:2,teamKills:29,teamWave:2,respawnIn:0,
+  roster:[
+    {seat:0,own:true,name:'Local',mode:'playing',health:37},
+    {seat:1,name:'Ada',mode:'playing',health:54,grabbed:true},
+    {seat:2,name:'Sol',mode:'dead',health:0,respawnIn:5.2}
+  ]
+}
+
+test('co-op menu handles empty sessions, invitations and joining an active wave',()=>{
+  const menu={...squad,mode:'menu',teamWave:0,teamActive:0,teamSize:0,roster:[]}
+  draw(menu)
+  find('START RUN')
+  find('1–4 PLAYERS')
+  assert.ok(find('AFTERFALL').style.includes('spawn/interface/afterfall.png'))
+  const settings=find('SETTINGS')
+  assert.ok(settings.style.includes('barlow-condensed-600.woff2'))
+  settings.press.pressed=true
+  assert.equal(draw(menu).settings,true)
+  assert.equal(draw(menu).settings,undefined)
+  assert.equal(draw(menu,{...buttons,pause:{pressed:true}}).settings,true)
+  draw(menu)
+  find('INVITE').press.pressed=true
+  assert.equal(draw(menu).invite,true)
+  assert.equal(draw(menu).invite,undefined)
+  assert.equal(draw(menu,{...buttons,invite:{pressed:true}}).invite,true)
+  find('CONTROLS').press.pressed=true
+  draw(menu); draw(menu)
+  find('OPTION / ALT / Z')
+  draw(menu,{...buttons,status:{pressed:true}})
+  const live={...squad,mode:'menu'}
+  draw(live)
+  find('IN PROGRESS  ·  WAVE 02')
+  find('JOIN RUN').press.pressed=true
+  assert.equal(draw(live).start,true)
+  const full={...live,roster:[...squad.roster,{seat:3,mode:'menu',name:'Guest'}]}
+  assert.equal(draw(full,{...buttons,invite:{pressed:true}}).invite,undefined)
+  find('FULL')
+  assert.ok(!visible().some(b=>b.text.startsWith('INVITE')))
+})
+
+test('the live squad view is on demand, with consistent seat colors and no health readout',()=>{
+  const roster=[...squad.roster,{seat:3,name:'Mina',mode:'playing',health:61}]
+  const play={...squad,teamSize:4,teamActive:3,roster,health:37}
+  draw(play)
+  assert.equal(visible().length,0)
+  const remoteKill={...play,score:1475,teamKills:30}
+  draw(remoteKill)
+  assert.equal(visible().length,0)
+  draw(remoteKill,{...buttons,status:{held:true}})
+  find('TEAM SCORE  1475')
+  find('12 KILLS  /  TEAM 30')
+  find('GRABBED')
+  find('BACK 6s')
+  for (const [index,color] of ['#86d7ff','#efa943','#c6e590','#ea9ab4'].entries()) {
+    const name=['YOU','Ada','Sol','Mina'][index]
+    assert.ok(find('P'+(index+1)+'   '+name).style.includes(color))
+  }
+  noHealth()
+  draw({...remoteKill,teamActive:1})
+  find('LAST ALIVE  /  ALLY BACK IN 6s')
+  draw({...remoteKill,teamActive:1,grabbed:true},{...buttons,status:{held:true}})
+  assert.equal(visible().length,1)
+  find('ONCE TO SHOVE')
+  draw({...remoteKill,roster:roster.slice(0,2)},{...buttons,status:{held:true}})
+  assert.ok(!visible().some(b=>b.text.startsWith('P3')||b.text.startsWith('P4')))
+})
+
+test('options are local during co-op and true pause is labeled only on solo runs',()=>{
+  draw({...squad,mode:'paused'})
+  find('OPTIONS')
+  find('MATCH LIVE  ·  YOU CAN BE HIT')
+  find('RESUME').press.pressed=true
+  assert.equal(draw({...squad,mode:'paused'}).pause,true)
+  find('INVITE')
+  draw({...squad,mode:'paused',teamSize:1,roster:squad.roster.slice(0,1)})
+  find('PAUSED')
+  assert.ok(!visible().some(b=>b.text.includes('MATCH LIVE')))
+})
+
+test('an automatic respawn hides restart, a wipe permits a fresh run, survivors can be rejoined',()=>{
+  const waiting={...squad,mode:'dead',respawnIn:9.9}
+  draw(waiting)
+  find('RESPAWN IN  10s')
+  assert.ok(visible().every(b=>!b.press))
+  draw({...waiting,respawnIn:.2})
+  find('RESPAWN IN  1s')
+  const wipe={...waiting,respawnIn:0,teamWave:0,teamActive:0}
+  draw(wipe)
+  find('SQUAD LOST')
+  find('NEW RUN').press.pressed=true
+  assert.equal(draw(wipe).start,true)
+  draw({...waiting,respawnIn:0})
+  find('JOIN RUN')
+  draw(squad)
+  assert.equal(visible().length,0)
 })

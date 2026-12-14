@@ -5,7 +5,7 @@ import { asset } from './api.mjs'
 import { SpawnError } from './auth.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
-const allowed = /^(?:spawn\/(?:arena\/town\.glb|arms\/(?:pistol|knife|free|shove|support|left|right|(?:carbine|scatter)(?:-world)?)\.glb|audio\/[a-z]+\.mp3)|(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb)$/
+const allowed = /^(?:public\/interface\/barlow-condensed-600\.woff2|spawn\/interface\/afterfall\.png|spawn\/(?:allies\/responder\.glb|arena\/town\.glb|arms\/(?:pistol|knife|free|shove|support|left|right|(?:carbine|scatter)(?:-world)?)\.glb|audio\/[a-z]+\.mp3)|(?:public|spawn)\/creatures\/(?:mutant|walker)\.glb)$/
 
 export async function projectFile(path) {
   const local = join(root, path)
@@ -20,6 +20,12 @@ export async function projectFile(path) {
 export async function media(path) {
   if (!allowed.test(path)) throw new SpawnError('Unrecognized asset in Spawn project.')
   const bytes = await projectFile(path)
+  if (path.endsWith('.png') && bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new SpawnError('Invalid PNG asset.')
+  }
+  if (path.endsWith('.woff2') && bytes.toString('ascii', 0, 4) !== 'wOF2') {
+    throw new SpawnError('Invalid WOFF2 asset.')
+  }
   if (path.endsWith('.glb') && (bytes.toString('ascii', 0, 4) !== 'glTF' ||
       bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length)) {
     throw new SpawnError('Invalid GLB asset.')

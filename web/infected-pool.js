@@ -114,6 +114,10 @@ export function infectedPool(ctx,group,fx) {
     a.rush=a.rushTime=0
     a.hunch=sin(serial*5.749)
     a.strikeSide=a.lead
+    a.combatId=serial
+    a.attempt=0
+    a.profile=null
+    a.styleName=null
     a.gait=.136+.047*seed+.5*(serial%2)
     a.call=.83+.18*(serial%11)
     a.action='idle'
