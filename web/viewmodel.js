@@ -497,7 +497,8 @@ export function createViewmodel(ctx) {
         lerp(extra?-47.4:-50.13,extra?-45.8:-42.6,aim)+(sprint*2.8+dip*1.19+air*.72+hit*2+inertia.z)*sway
           +low*5.2+collect*.81)
       rig.rotation.order='YXZ'
-      frameSidearm(rig,aim,((extra?-.112:-.074)+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
+      const restRoll=quick?0:extra?-.112:-.074
+      frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
       // Play deliberate departures from the resting pose after alignment.
       rig.position.x+=recoil*shotSign*.66-tilt*(extra?6.24:3.94)-tuck*1.12
       rig.position.y+=tilt*(extra?5.68:8.35)-tuck*1.63-lower+seat*.85+flick*.91

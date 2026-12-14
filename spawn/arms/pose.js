@@ -186,7 +186,8 @@ export function pose(poses,s,dt){
   const target=[(hip+.0863*low+.0162*run)*sway+dx,
     mix(short?-.0948:-.1157,-height,aim)+dy-.0427*run*sway-low*(short?.2918:.2987),
     mix(short?-.5013:-.474,short?-.426:-.458,aim)+(.028*run+inertia.z*.01)*sway+.052*low]
-  const orientation=align(target,((short?-.074:-.112)-.18*run-.34*low+inertia.roll)*sway+dx*.9,
+  const restRoll=id==='carbine'?0:short?-.074:-.112
+  const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
     mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
   const rest=product(orientation,inverse(base.orientation))
   const shot=(s.shotAt??-100)<(s.weaponAt??-100)?1:t-(s.shotAt??-100)
@@ -199,7 +200,8 @@ export function pose(poses,s,dt){
   const returnBeat=sin((u-.76)*29)*sin(PI*ease(u,.76,.97))
   target[0]-=.055*tilt+.014*release
   target[1]+=.055*tilt-.034*release+.007*pulse-.73*drop
-  target[2]+=.042*kick+.061*tilt
+  // Keep the centered lower silhouette outside the lens during recovery.
+  target[2]+=.042*kick+(id==='carbine'?.042:.061)*tilt
   const action=turn(.28*tilt-.12*release,(short?.2:.14)*kick-.36*drop+.053*pulse-.12*returnBeat,
     (wide?.46:broad?.43:short?.54:-.44)*tilt+.15*release+.09*returnBeat)
   const result=attach(id,base,anchor,target,product(action,rest))

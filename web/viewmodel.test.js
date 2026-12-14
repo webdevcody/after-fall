@@ -82,7 +82,7 @@ function fixture(t,weapon='pistol',survivors) {
     assert.ok(miss<.001,'projected line missed by '+miss+' pixels')
     return Math.max(pixels(marker,width,height).length(),pixels(secondary,width,height).length())
   }
-  return {state,camera,frame,vm,overlay,model}
+  return {state,camera,eye,frame,vm,overlay,model}
 }
 
 for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects toward screen center through motion and zoom',t=>{
@@ -103,6 +103,40 @@ for(const id of ['pistol','scatter','carbine','ak','deagle'])test(id+' projects 
       const dt=i===16?(id==='scatter'||id==='deagle'?.37:.24):1/60
       const offset=frame(w,h,dt)
       if(i>=105&&i<125)assert.ok(offset<.001,'zoom markers missed by '+offset+' pixels')
+    }
+  }
+})
+
+test('the whole carbine silhouette centers under the ring after raising and returning from motion',t=>{
+  const {state,camera,eye,frame,model}=fixture(t,'carbine')
+  // Sample the rendered shape itself, from the narrow section to the
+  // broad lower edge. A centered ring alone can mask a skewed foreground.
+  const sections=[12.83,15.97,18.19,21.26,22.56,24.43,26.72].map(z=>{
+    const box=new T.Box3()
+    for(const mesh of model.children){
+      const p=mesh.geometry?.attributes.position
+      if(!p)continue
+      for(let i=0;i<p.count;i++)if(Math.abs(p.getZ(i)-z)<.00001)box.expandByPoint(new T.Vector3().fromBufferAttribute(p,i))
+    }
+    assert.ok(!box.isEmpty())
+    const center=box.getCenter(new T.Vector3())
+    return [center.clone().setX(box.min.x),center.clone().setX(box.max.x)]
+  })
+  for(const [width,height] of [[1920,1080],[900,900],[660,1080],[2100,900]]){
+    for(let i=0;i<158;i++){
+      state.aiming=i>=20&&i<80||i>=105
+      state.moving=i>=52
+      state.running=i>=81&&i<97
+      camera.rotation.set(.73*Math.sin(i*.04),.02*i,.19*Math.cos(i*.09),'YXZ')
+      const marker=frame(width,height,1/60)
+      if(!(i>=70&&i<80||i>=155))continue
+      assert.ok(marker<.001)
+      for(const [a,b] of sections){
+        const left=model.localToWorld(a.clone()).project(eye)
+        const right=model.localToWorld(b.clone()).project(eye)
+        assert.ok(Math.abs(left.x+right.x)*width/4<.001,'asymmetric foreground')
+        assert.ok(Math.abs(left.y-right.y)*height/2<.001,'rolled foreground')
+      }
     }
   }
 })

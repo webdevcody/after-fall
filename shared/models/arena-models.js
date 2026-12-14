@@ -19,22 +19,24 @@ const looks={
 function sweep(part,id,detail){
   const walnutSkin=id==='scatter',charcoal=id==='carbine'
   const add=(shape,color,material='frame')=>part.add(shape,detail?material:'frame',color)
-  const body=(rows,color,finish)=>add(loft(rows,detail?24:8,detail?.025:0),color,finish)
+  const body=(rows,color,finish)=>add(loft(rows,detail?24:8,detail&&!charcoal?.025:0),color,finish)
   const grain=walnutSkin?0x754630:0x955739
   const finish=charcoal?'rubber':'timber'
   const color=charcoal?0x464943:grain
   if(charcoal){
+    // The close end runs directly under the center of the ring. Keep
+    // every transverse section symmetric, including its raised details.
     body([
       [4.31,0,6.76,1.92,1.96],[5.71,0,6.71,2.27,2.29],
-      [6.97,0,6.69,2.19,2.12],[7.46,.05,6.62,1.79,1.82],
-      [12.42,.91,5.99,1.66,1.74],[15.87,1.41,5.51,1.79,1.87],
-      [16.18,1.51,5.49,.05,.08]
+      [6.97,0,6.69,2.19,2.12],[7.46,0,6.62,1.79,1.82],
+      [12.42,0,5.99,1.66,1.74],[15.87,0,5.51,1.79,1.87],
+      [16.18,0,5.49,.05,.08]
     ],0x505456,'steel')
     body([
-      [11.97,.61,6.07,.31,.36],[12.24,.68,5.92,1.78,1.87,.54],
-      [12.83,.75,5.71,2.26,2.4,.58],[15.97,1.63,5.16,2.31,2.83,.51],
-      [18.19,2.14,4.36,2.39,3.39,.47],[20.79,2.69,3.24,2.41,4.18,.43],
-      [21.17,2.79,3.21,2.31,4.11,.45],[21.21,2.79,3.21,.04,.04]
+      [11.97,0,6.07,.31,.36],[12.24,0,5.92,1.78,1.87,.54],
+      [12.83,0,5.71,2.26,2.4,.58],[15.97,0,5.16,2.31,2.83,.51],
+      [18.19,0,4.36,2.39,3.39,.47],[20.79,0,3.24,2.41,4.18,.43],
+      [21.17,0,3.21,2.31,4.11,.45],[21.21,0,3.21,.04,.04]
     ],color,finish)
   }else{
     const drop=walnutSkin?.68:0
@@ -51,19 +53,19 @@ function sweep(part,id,detail){
   }
   // Wrapped end with planar UVs so the grain does not converge into a
   // starburst at the camera-facing cap. Keep the center of frame clear.
-  const tailX=charcoal?2.71:3.45
+  const tailX=offset=>charcoal?0:3.45+offset
   const tailY=charcoal?3.26:walnutSkin?2.23:2.87
   const H=charcoal?4.22:5.03
   if(!detail){
     const end=loft([
-      [20.44,tailX-.08,tailY+.1,2.58,H-.17,.58],
-      [20.83,tailX,tailY,2.74,H+.03,.56],
-      [21.29,tailX+.11,tailY-.2,2.79,H+.03,.58],
-      [22.44,tailX+.35,tailY-1.18,2.72,H-.12,.62],
-      [23.36,tailX+.55,tailY-2.08,2.6,H-.21,.63],
-      [23.76,tailX+.65,tailY-2.36,2.47,H-.44,.64],
-      [23.88,tailX+.65,tailY-2.4,2.16,H-.79,.76],
-      [23.91,tailX+.65,tailY-2.4,.01,.01]
+      [20.44,tailX(-.08),tailY+.1,2.58,H-.17,.58],
+      [20.83,tailX(0),tailY,2.74,H+.03,.56],
+      [21.29,tailX(.11),tailY-.2,2.79,H+.03,.58],
+      [22.44,tailX(.35),tailY-1.18,2.72,H-.12,.62],
+      [23.36,tailX(.55),tailY-2.08,2.6,H-.21,.63],
+      [23.76,tailX(.65),tailY-2.36,2.47,H-.44,.64],
+      [23.88,tailX(.65),tailY-2.4,2.16,H-.79,.76],
+      [23.91,tailX(.65),tailY-2.4,.01,.01]
     ],8)
     const {position,uv}=end.attributes
     for(let i=0;i<position.count;i++)uv.setXY(i,position.getX(i)*.126,position.getY(i)*.126)
@@ -73,30 +75,30 @@ function sweep(part,id,detail){
   // Continue the close silhouette out to the lower right camera edge.
   // This foreground extension is omitted from the small world copy.
   const skirt=loft([
-    [20.06,tailX-.21,tailY+.16,2.49,H-.23,.58],
-    [20.39,tailX-.12,tailY+.18,2.72,H+.16,.58],
-    [21.26,tailX+.16,tailY-.06,2.78,H+.27,.55],
-    [22.56,tailX+.56,tailY-.78,2.74,H+.15,.54],
-    [24.43,tailX+1.71,tailY-3.08,2.58,H+.08,.55],
-    [26.72,tailX+3.02,tailY-5.76,2.32,H-.32,.56],
-    [28.97,tailX+4.01,tailY-7.56,2.18,H-.5,.54],
-    [29.86,tailX+4.14,tailY-8.23,2.09,H-.86,.5],
-    [29.91,tailX+4.17,tailY-8.27,.02,.04,.57]
+    [20.06,tailX(-.21),tailY+.16,2.49,H-.23,.58],
+    [20.39,tailX(-.12),tailY+.18,2.72,H+.16,.58],
+    [21.26,tailX(.16),tailY-.06,2.78,H+.27,.55],
+    [22.56,tailX(.56),tailY-.78,2.74,H+.15,.54],
+    [24.43,tailX(1.71),tailY-3.08,2.58,H+.08,.55],
+    [26.72,tailX(3.02),tailY-5.76,2.32,H-.32,.56],
+    [28.97,tailX(4.01),tailY-7.56,2.18,H-.5,.54],
+    [29.86,tailX(4.14),tailY-8.23,2.09,H-.86,.5],
+    [29.91,tailX(4.17),tailY-8.27,.02,.04,.57]
   ],24)
   const pos=skirt.attributes.position,map=skirt.attributes.uv
   for(let i=0;i<pos.count;i++)map.setXY(i,pos.getX(i)*.08,(pos.getY(i)-pos.getZ(i))*.08)
   add(skirt,0x303334,'rubber')
   for(let i=0;i<3;i++){
     const z=21.29+i*.88,r=i*.54
-    const xx=tailX+.13+.32*i,yy=tailY-.079-r
-    body([[z-.13,xx-.08,yy+.15,2.8,H+.29,.58],[z-.04,xx,yy+.11,2.87,H+.33,.58],
-      [z+.14,xx+.07,yy,2.86,H+.29,.58],[z+.19,xx+.09,yy-.11,2.72,H,.59]],
+    const offset=.13+.32*i,yy=tailY-.079-r
+    body([[z-.13,tailX(offset-.08),yy+.15,2.8,H+.29,.58],[z-.04,tailX(offset),yy+.11,2.87,H+.33,.58],
+      [z+.14,tailX(offset+.07),yy,2.86,H+.29,.58],[z+.19,tailX(offset+.09),yy-.11,2.72,H,.59]],
     i===0?0x555349:0x222426,'rubber')
   }
   // Polished black lacquer, a seam in the casting and a few worn spots.
   const dark=charcoal?0x282d2c:0x282827
   for(const z of charcoal?[6.86,7.45,8.02,8.43]:[5.48,5.94]){
-    const x=charcoal?(z-6)*.09:0
+    const x=0
     const y=charcoal?6.58:6.49
     const radius=charcoal?(z<7?2.29:1.94):2.51
     body([[z-.21,x,y,radius-.21,radius-.21,.72],[z-.15,x,y,radius,radius,.67],
@@ -106,10 +108,10 @@ function sweep(part,id,detail){
   if(charcoal){
     for(let j=0;j<4;j++){
       const z=14.14+j*1.29
-      part.box('rubber',black,[(z-10)*.247,7.96-.063*(z-14),z],[3.41,.31,.68],.14,[.054,.197,0])
+      part.box('rubber',black,[0,7.96-.063*(z-14),z],[3.41,.31,.68],.14,[.054,0,0])
     }
-    for(const s of [-1,1])part.line('steel',iron,[[.94+s*1.44,7.41,13.17],[1.53+s*1.77,7.43,15.83],
-      [2.6+s*1.83,7.11,20.38]],.077)
+    for(const s of [-1,1])part.line('steel',iron,[[s*1.44,7.41,13.17],[s*1.77,7.43,15.83],
+      [s*1.83,7.11,20.38]],.077)
   }else{
     const random=seededRandom(walnutSkin?2917:9401)
     for(let i=0;i<18;i++){
