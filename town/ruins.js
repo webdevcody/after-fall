@@ -114,9 +114,23 @@ export function rubble({mat:m,group,box,rod,emit,rand,shadow}){
         emit(stones[j%3],m.rubble,j%2?0xbcbab0:0x88817d,transform)
       }
     }
-    for(let j=0;j<4;j++)group(x,y,z,rand(0,6.28),()=>{
-      box(m.wood,0x837466,0,rand(.072,.114),r*.59,rand(.052,.136),.073,r*rand(.593,1.616),0,rand(-.117,.13))
-    })
+    // The two broken edges may straddle a curb. Seat the lower end on
+    // its actual surface and let the uphill end rest against the debris.
+    for(let j=0;j<4;j++){
+      const yaw=rand(0,6.28),split=rand(.16,.693)
+      const w=rand(.052,.136),length=r*rand(.528,1.326),tilt=rand(-.064,.071)
+      const center=r*.59,front=center+length*.5,back=center-length*.5
+      const ground=d=>height(x+Math.sin(yaw)*d,z+Math.cos(yaw)*d)
+      const pitch=tilt+Math.atan2(ground(back)-ground(front),length)
+      const dy=length*.5*Math.sin(pitch)
+      const seat=Math.max(ground(back)-dy,ground(front)+dy)+.024
+      group(x,seat,z,yaw,()=>{
+        const tint=j%2?0x8a7562:0x63574d
+        box(m.wood,tint,-.19*w,0,center,w*.62,.061,length,0,pitch)
+        const chip=length*.101*split
+        box(m.wood,tint,.31*w,.002+chip*Math.sin(pitch),center-chip,w*.38,.056,length-2*chip,0,pitch)
+      })
+    }
     if(r>1.5)for(let i=-1;i<=1;i++)rod(m.metal,0x523426,[x+i*.157,y+.121,z],[x+i*.157+.316,y+.26,z+.937],.016)
   }
 }

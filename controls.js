@@ -1,4 +1,4 @@
-import {carriage,collapse} from './motion.js'
+import {carriage,collapse,focusPitch} from './motion.js'
 import * as T from 'three'
 
 export function controls(ctx){
@@ -87,7 +87,7 @@ export function controls(ctx){
     if(playing())action('pause')
   })
 
-  let rig=carriage(),addedPitch=0,lastYaw=0,fallen
+  let rig=carriage(),track=focusPitch(),addedPitch=0,lastYaw=0,fallen
   let feet=0,vy=0,eye=1.57,distance=0
   function spawn([x,z,yaw],pitch=-.08){
     clear()
@@ -99,6 +99,7 @@ export function controls(ctx){
     state.grounded=true
     camera.fov=82
     rig=carriage()
+    track=focusPitch()
     fallen=null
     addedPitch=0
     lastYaw=yaw
@@ -123,10 +124,13 @@ export function controls(ctx){
         const dx=focus.x-pos.x,dz=focus.z-pos.z
         const turn=Math.atan2(-dx,-dz)-camera.rotation.y
         camera.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-14*dt))
-        const y=focus===source?source.y+1.46:T.MathUtils.clamp(focus.y,pos.y-.36,pos.y+.35)
-        camera.rotation.x=T.MathUtils.damp(camera.rotation.x,Math.atan2(y-pos.y,Math.hypot(dx,dz)),13,dt)
+        const y=focus===source?source.y+(state.lowGrab?.37:1.46):focus.y
+        camera.rotation.x=track(camera.rotation.x,dt,state.lowGrab,y-pos.y,Math.hypot(dx,dz))
       }
       if(pressed.delete('Space'))ctx.survivors.shove()
+    }else{
+      const manual=input.dy!==0||input.fire||input.aim||pressed.has('Mouse0')
+      camera.rotation.x=track(camera.rotation.x,dt,false,null,0,manual)
     }
     const x=pos.x,z=pos.z
     ctx.move(pos,motion.x*dt*speed,motion.z*dt*speed,.22)

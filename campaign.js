@@ -6,6 +6,11 @@ export const equipment={
   scatter:{capacity:6,reserve:18,cadence:.78,reload:2.1,label:'Scattergun'},
   carbine:{capacity:24,reserve:72,cadence:.115,reload:1.85,label:'Carbine'}
 }
+const pickupSeconds={health:36,ammo:22,scatter:42,carbine:42}
+export function pickupCooldown(type){
+  return pickupSeconds[type]
+}
+
 const order=Object.keys(equipment)
 function issue(id){
   const {capacity,reserve}=equipment[id]

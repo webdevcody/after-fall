@@ -2,6 +2,7 @@ import * as T from 'three'
 import { inventoryMaterials, glove, sleeve, sidearm, blade, surveyDial, seededRandom } from './firstperson-models.js'
 import { arenaModel } from './arena-models.js'
 import { handMotion } from './hand-motion.js'
+import { knifePose } from './knife-motion.js'
 
 const { sin, cos, exp, PI } = Math
 const { clamp, lerp, damp, smoothstep } = T.MathUtils
@@ -241,12 +242,12 @@ function lights(ctx,scene,rig) {
 
 // Animate the hand independently of the shoulder, then orient each sleeve
 // back toward an off-screen elbow so the cuffs stay on the wrist.
-function followWrist(arm,hand,elbow,rig) {
+function followWrist(arm,hand,elbow,rig,reach=55) {
   hand.updateMatrix()
   const p=arm.position.set(3,-.47,7.16).applyMatrix4(hand.matrix)
   if (rig) p.applyMatrix4(rig.matrix)
   arm.quaternion.setFromRotationMatrix(wristMatrix.lookAt(elbow,p,up))
-  arm.scale.z=Math.max(1,p.distanceTo(elbow)/55)
+  arm.scale.z=Math.max(1,p.distanceTo(elbow)/reach)
 }
 
 export function createViewmodel(ctx) {
@@ -273,6 +274,14 @@ export function createViewmodel(ctx) {
   palmR.name='Shove right'
   palmL.name='Shove left'
   const forearmR = sleeve(m,1), forearmL = sleeve(m,-1)
+  forearmR.name='Right sleeve'
+  forearmL.name='Left sleeve'
+  right.name='Grip hand'
+  support.name='Support glove'
+  free.name='Counterbalance hand'
+  const actionPose={right:[],left:[]}
+  const leadElbow=new T.Vector3(),trailElbow=new T.Vector3()
+  state.swingSway=state.swingDrive=state.swingImpact=0
   const needle=surveyDial(m,forearmL)
   const elbowR = new T.Vector3(24,-29,4), elbowL = new T.Vector3(-25,-31,4)
   const flash=burstSprite(),halo=burstSprite(true)
@@ -286,7 +295,7 @@ export function createViewmodel(ctx) {
   const random = seededRandom(81)
   let equip=state.weapon, holster=1, phase=0, sprint=0, moving=0, aim=0, duck=0
   let kick=1, shotSign=1, stumble=1, landing=1, reload=1, reloadTime=1.65
-  let swing=1, swingTime=.62, reverse=false, lastSlash=-10, actualTime=0
+  let swing=1, swingTime=.62, combo=0, lastSlash=-10, actualTime=0, landed=false
   let blood=0, contact=false
   let guard=0, shove=1
   let pickup=1
@@ -297,7 +306,7 @@ export function createViewmodel(ctx) {
       case 'hit':
         if(state.weapon==='knife') {
           blood=1
-          contact=true
+          contact=landed=true
         }
         break
       case 'shot':
@@ -320,13 +329,16 @@ export function createViewmodel(ctx) {
         reload=1
         break
       case 'grab':
-        contact=false
+        contact=landed=false
+        lastSlash=-10
         reload=swing=kick=shove=1
         break
       case 'shove':
         shove=0
         break
       case 'weapon':
+        lastSlash=-10
+        contact=landed=false
         holster=0
         kick=1
         reload=swing=1
@@ -336,7 +348,8 @@ export function createViewmodel(ctx) {
         holster=1
         swing=-1
         swingTime=data.duration||.62
-        reverse=actualTime-lastSlash<1.33 && !reverse
+        combo=actualTime-lastSlash<1.19?(combo+1)%3:0
+        landed=contact=false
         lastSlash=actualTime
         break
       case 'hurt': stumble=0; break
@@ -432,6 +445,8 @@ export function createViewmodel(ctx) {
     right.visible=!palms
     palmL.visible=palmR.visible=palms
     if (!melee) {
+      state.swingSway=state.swingDrive=state.swingImpact=0
+      right.rotation.y=0
       warning.material.color.setHex(!state.ammo ? 0xef3e23 : state.ammo<=3 ? 0xed8d32 : 0x99cd9a)
       const u=reload
       const tilt=smoothstep(u,0,.235)-smoothstep(u,.79,1)
@@ -485,20 +500,27 @@ export function createViewmodel(ctx) {
         support.rotation.set(.04+release*.19,-.07+reach*.51,-.07+release*.11,'XYZ')
       }
     } else {
-      // Alternating arcs meet the screen center at the gameplay impact beat.
-      const u=swing
-      const prep=smoothstep(u,0,.175)-smoothstep(u,.175,.43)
-      const cut=smoothstep(u,.182,.457)-smoothstep(u,.492,.97)
-      const settle=sin(Math.PI*smoothstep(u,.49,1))
-      const sense=reverse?-1:1
-      rig.position.set(17.82+dx+8*prep-20*cut-1.9*settle-3*sprint+3*low,
-        -17.32+dy+6*prep*sense-3.3*cut*sense-3*settle-lower-2*sprint-3*dip-hit*5-42*carry-collect*4.62,
-        -48.7+7.9*prep-10*cut+3*settle+4*sprint+inertia.z)
-      rig.rotation.set(-.81+.27*prep+.24*cut-.2*settle-.1*sprint-.1*air,
-        -.06+.22*prep-.1*cut+.12*settle-.021*dx+hit*.24,
-        .74+prep*(reverse?.63:-.51)+cut*(reverse?-.62:.69)+.22*settle+.4*drop+.38*sprint+inertia.roll-.43*low,'ZXY')
-      free.position.set(-14.66+dx*.45-cut*4,-22.72+dy-.95*prep-3.2*cut-lower-dip*2-24*carry,-42.3+2.5*sprint)
-      free.rotation.set(.12,-.36,-.38-cut*.08,'YXZ')
+      const pose=knifePose(swing*.62,combo,landed,actionPose)
+      const {right:r,left:l,drive,impact}=pose
+      const settle=1-pose.travel
+      state.swingSway=pose.sway
+      state.swingDrive=drive
+      state.swingImpact=impact
+      // Shoulder leads. During the center pass the view can move freely,
+      // but gait and inertia no longer drag the held object off the cue.
+      rig.position.set(
+        r[0]+(dx-3*sprint+3*low)*settle,
+        r[1]-lower-(42*carry+collect*4.62)+(dy-2*sprint-3*dip-hit*5)*settle,
+        r[2]+(4*sprint+inertia.z)*settle)
+      rig.rotation.set(
+        r[3]-(.1*sprint+.1*air)*settle,
+        r[4]+(-.021*dx+hit*.24)*settle,
+        r[5]+.4*drop+(.38*sprint+inertia.roll-.43*low)*settle,'ZXY')
+      right.rotation.y=.11*pose.sway-.035*impact
+      free.position.set(l[0]+dx*.49,l[1]+dy*.61-lower-dip*2-24*carry,l[2]+2.5*sprint+inertia.z*.71)
+      free.rotation.set(l[3],l[4],l[5]-inertia.roll*.36,'YXZ')
+      leadElbow.set(27+6.7*pose.sway,-29+5.5*drive-3*impact,3-6*drive)
+      trailElbow.set(-26+3*pose.sway,-30-3*drive,5)
     }
     rig.updateMatrix()
     if(kick===0&&flashStrength)smoke.burst(rig,camera,flareZ,wide?1.28:quick?.86:1)
@@ -519,9 +541,12 @@ export function createViewmodel(ctx) {
         hand.rotation.set(1.23+.38*push+shake*.093,-side*(1.21+.29*push),side*(.04-.11*push),'YXZ')
         followWrist(side>0?forearmR:forearmL,hand,side>0?elbowR:elbowL)
       }
+    }else if(melee){
+      followWrist(forearmR,right,leadElbow,rig,41)
+      followWrist(forearmL,free,trailElbow,null,41)
     }else{
       followWrist(forearmR,right,elbowR,rig)
-      followWrist(forearmL,melee?free:support,elbowL,melee?null:rig)
+      followWrist(forearmL,support,elbowL,rig)
     }
   }
 

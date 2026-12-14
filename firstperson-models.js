@@ -521,6 +521,10 @@ export function blade(m) {
   const body = new Part(m)
   body.box('rubber',tint[0],[0,0,0],[3.32,13.26,4.67],.93)
   for(let i=0;i<12;i++) body.box('rubber',tint[2],[0,-6.35+1.08*i,0],[3.68,.89,4.74],.44,[.06,0,-.073])
+  for(let i=0;i<7;i++){
+    const h=-5.67+i*1.54
+    body.line('fabric',0x807257,[[-1.64,h,1.53],[-1.11,h+.14,2.26],[.53,h+.41,2.41],[1.68,h+.74,1.64]],.075)
+  }
   body.box('frame',tint[3],[0,-6.94,0],[3.77,1.47,4.83],.43,undefined,.22)
   body.box('frame',ochre,[0,5.75,0],[3.69,.63,4.71],.28,undefined,.14)
   body.box('frame',tint[2],[0,6.59,0],[7.47,1.14,3.45],.47,[0,0,-.17],.29)
@@ -531,7 +535,7 @@ export function blade(m) {
     [25.66,-1.29,.45,.19],[28.5,-.55,-.53,.009]
   ]
   const flat = [], uv = [], film = []
-  const stops = [0,.035,.28,.89,1], thickness = [0,.16,1,.96,.61]
+  const stops = [0,.045,.3,.86,1], thickness = [0,.18,1,.94,.52]
   function point([y,l,r,w],i,s) {
     flat.push(l+(r-l)*stops[i],y,w*thickness[i]*s)
     uv.push(stops[i]*.78,y*.086)
@@ -549,7 +553,7 @@ export function blade(m) {
       geo.setAttribute('position',new T.Float32BufferAttribute(flat,3))
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
       geo.computeVertexNormals()
-      body.add(geo,i<2?'steel':'frame',[0xf8faf6,0xd0cdc8,0x777973,0x888d89][i])
+      body.add(geo,i<2?'steel':'frame',[0xfffdf1,0xe4e3dc,0x91948f,0xb0b3ab][i])
     }
   }
   flat.length=0
@@ -562,6 +566,15 @@ export function blade(m) {
   spine.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   spine.computeVertexNormals()
   body.add(spine,'frame',tint[3])
+  // Hairline scoring catches brief grazing highlights on the broad face.
+  const wear=seededRandom(619)
+  for(let i=0;i<25;i++){
+    const y=9.6+wear()*9.6
+    const z=.42-(y-9.02)*.005
+    const x=wear()>.45?.86:-.41
+    body.box('steel',wear()>.46?0xc4c8bf:0x67695f,
+      [x+wear()*.28,y,z],[.014+wear()*.014,.21+.7*wear(),.019],0,[0,0,.37+wear()*.54])
+  }
   for (let j=0;j<6;j++) body.box('rubber',tint[1],[1.41,9.46+j*.56,.41],[.61,.22,.081],0,[0,0,-.31])
   body.box('frame',tint[2],[.11,14.27,.41],[.45,7.62,.089],.035)
   body.box('frame',0x868875,[.44,14.27,.41],[.19,7.62,.076],.024)

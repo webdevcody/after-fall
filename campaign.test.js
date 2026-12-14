@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {playerState,playerActions,records,keepRecords} from './campaign.js'
+import {playerState,playerActions,pickupCooldown,records,keepRecords} from './campaign.js'
 import {move,visible} from './navigation.js'
 
 function fixture(){
@@ -137,4 +137,8 @@ test('line of sight respects walls but can pass above low rocks',()=>{
   assert.ok(visible(low,start,{x:2,y:1,z:1}))
   assert.ok(!visible(low,start,{x:2,y:.15,z:1}))
   assert.ok(visible(level,{x:-5,z:6},{x:5,z:6}))
+})
+
+test('pickup availability uses the same seconds across hosts',()=>{
+  assert.deepEqual(['health','ammo','scatter','carbine'].map(pickupCooldown),[36,22,42,42])
 })

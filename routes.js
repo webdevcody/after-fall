@@ -1,9 +1,8 @@
 import * as T from 'three'
 import {createPickupModel} from './arena-models.js'
-import {equipment} from './campaign.js'
+import {equipment,pickupCooldown} from './campaign.js'
 
 const pickupColor={health:0xff5f53,ammo:0xd2dfaf,scatter:0xffac34,carbine:0x52def1}
-const respawn={health:36,ammo:22,scatter:42,carbine:42}
 const labels={health:'Medical kit',ammo:'Ammo',scatter:'Scattergun',carbine:'Carbine'}
 
 export function createPickups(scene,level){
@@ -86,7 +85,7 @@ export function supplies(ctx,actions,items){
       const amount=actions.collect(nearest)
       if(amount>0){
         nearest.mesh.visible=false
-        nearest.readyAt=s.time+respawn[type]
+        nearest.readyAt=s.time+pickupCooldown(type)
         emit('pickup',{type,amount})
         s.prompt=''
         return label+(nearest.special&&!refill?' acquired':' +'+amount)

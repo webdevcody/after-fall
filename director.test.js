@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {director,waveDuration,waveAt,maxEnemies,pointsForKill,spawnPicker} from './director.js'
+import {director,waveDuration,waveAt,maxEnemies,pointsForKill,spawnPicker,waveBonus} from './director.js'
 
 test('wave pressure increases within each wave and across waves',()=>{
   let lastStart=0,lastEnd=0,lastCap=0
@@ -62,4 +62,8 @@ test('score distinguishes enemy types and bonuses',()=>{
   assert.equal(pointsForKill({kind:'zombie'},'pistol'),100)
   assert.equal(pointsForKill({kind:'mutant',headshot:true},'carbine'),225)
   assert.equal(pointsForKill({kind:'zombie'},'knife'),175)
+})
+
+test('survival rewards reflect completed waves, including no bonus at entry',()=>{
+  assert.deepEqual([0,1,2,3].map(waveBonus),[0,250,500,750])
 })

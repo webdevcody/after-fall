@@ -17,6 +17,10 @@ export function waveAt(seconds){
   }
 }
 
+export function waveBonus(completedWave){
+  return completedWave*250
+}
+
 export function pointsForKill({kind,headshot},weapon){
   return (kind==='mutant'?175:100)+(headshot?50:0)+(weapon==='knife'?75:0)
 }
