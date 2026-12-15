@@ -24,9 +24,9 @@ const localZ = new T.Vector3(0,0,1), scratch = new T.Vector3()
 // its projected endpoints lie on the same radial line. Recompute from the
 // animated pivot, including sway, instead of guessing a fixed yaw and pitch.
 // At full zoom the two colored details overlap the center dot exactly.
-function frameSidearm(rig,aim,roll,extra,low) {
+function frameSidearm(rig,aim,roll,extra,rest) {
   const p = rig.position
-  const convergence = lerp(lerp(1/112,-1/118,low),extra?0:-markerSlope/markerOffset,aim)
+  const convergence = lerp(rest,extra?0:-markerSlope/markerOffset,aim)
   const axis = scratch.set(p.x*convergence,p.y*convergence,1).normalize()
   rig.quaternion.setFromUnitVectors(localZ,axis)
   rig.rotateZ(roll)
@@ -532,7 +532,7 @@ export function createViewmodel(ctx) {
         hold.z+(dip*1.19+air*.72+hit*2+inertia.z)*sway+collect*.81)
       rig.rotation.order='YXZ'
       const restRoll=extra?0:-.074
-      frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,low)
+      frameSidearm(rig,aim,(restRoll+hit*.21-.18*sprint-.34*low+inertia.roll)*sway+dx*.009,extra,hold.convergence)
       rig.position.y-=lower
       rig.rotation.set(rig.rotation.x-drop*.58,rig.rotation.y,rig.rotation.z+.11*drop,'YXZ')
       // The animated pose, forearm contacts and separate painted inserts
