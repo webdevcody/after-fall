@@ -219,7 +219,7 @@ export function pose(poses,s,dt,wall=0,lens=.755){
   const target=[hold.x*.01+dx,hold.y*.01-height*aim+dy,(hold.z+inertia.z*sway)*.01]
   const restRoll=short?-.074:0
   const orientation=align(target,(restRoll-.18*run-.34*low+inertia.roll)*sway+dx*.9,
-    mix(mix(1/1.12,-1/1.18,low),-slope/height,aim))
+    mix(hold.convergence*100,-slope/height,aim))
   const recoil=shotPose(id,shot,aim,s.reducedMotion,last.recoil??={})
   target[0]+=a.x*.01
   target[1]+=(a.y+recoil.y)*.01-.73*drop

@@ -6,7 +6,7 @@ import {cases,caseMarks} from '../shared/case-marks.js'
 import {playerActions,playerState,equipment,isMelee} from '../shared/campaign.js'
 import {createPickupModel} from '../shared/models/arena-models.js'
 import {handMotion} from '../shared/hand-motion.js'
-import {cradleWrist} from '../shared/hold-motion.js'
+import {cradleWrist,cupped} from '../shared/hold-motion.js'
 
 // Exercise the actual model and camera in Node. Only painting texture pixels
 // and submitting GL calls are skipped.
@@ -313,6 +313,54 @@ test('body-mounted hands stay low until a visible threat, input or recent attack
   const phase=state.breathPhase
   vm.update(0)
   assert.equal(state.breathPhase,phase)
+})
+
+for(const id of ['carbine','ak','scatter','pistol','deagle'])test(id+' keeps the street clear after quick switch, in stride and after a shot',t=>{
+  const {vm,model,marker,eye,overlay,state}=fixture(t,id,{visibleThreat:()=>null})
+  const grip=overlay.getObjectByName(cupped(id)?'Fitted hand':'Grip hand')
+  const point=new T.Vector3()
+  function tick(n){
+    for(let i=0;i<n;i++)vm.update(1/60)
+    vm.render()
+  }
+  function check(running=false){
+    // Sample the actual painted face and visible extent of the mesh.
+    // A low pivot alone need not keep the horizon free.
+    point.copy(marker).applyMatrix4(model.matrixWorld).project(eye)
+    const down=.5-point.y*.5
+    assert.ok(down>(running?.66:.58)&&down<(running?.80:.71),id+' face '+down)
+    assert.ok(point.x>.12&&point.x<.57,'right of center')
+    let top=1,inFrame=0,total=0
+    for(const group of [model,grip])group.traverseVisible(mesh=>{
+      const a=mesh.geometry?.attributes.position
+      if(!a)return
+      for(let i=0;i<a.count;i++){
+        point.fromBufferAttribute(a,i).applyMatrix4(mesh.matrixWorld).project(eye)
+        if(group===grip)total++
+        if(Math.abs(point.z)>1||Math.abs(point.x)>1)continue
+        if(group===model)top=Math.min(top,.5-point.y*.5)
+        else if(Math.abs(point.y)<=1)inFrame++
+      }
+    })
+    assert.ok(top>.516&&top<.69,id+' upper edge '+top)
+    assert.ok(inFrame>total*(running?.16:.57),id+' glove in frame '+inFrame+'/'+total)
+  }
+  for(const reduced of [false,true]){
+    state.reducedMotion=reduced
+    vm.event('weapon',{weapon:id})
+    tick(42) // the raised hold 700 ms after Q
+    assert.ok(state.fpvRaised>.99)
+    check()
+    state.moving=state.running=true
+    tick(36)
+    check(true)
+    state.moving=state.running=false
+    vm.event('shot',{weapon:id})
+    tick(42)
+    check()
+    tick(162)
+    assert.ok(state.fpvRaised<.01,'returns to quiet exploration')
+  }
 })
 
 test('inertia settles after a turn, tracks shared exertion and honors reduced motion',()=>{

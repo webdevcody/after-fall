@@ -135,6 +135,33 @@ test('native motion, zoom and return keep the original center projection',()=>{
   }
 })
 
+test('native quick switch keeps the painted face below the horizon and returns after focus',()=>{
+  for(const id of ['carbine','ak','scatter','pistol','deagle']){
+    const s=sample(id)
+    const height={carbine:.0515,ak:.0379,scatter:.0349}[id]
+    s.weaponAt=s.time
+    function projected(steps){
+      let frame
+      for(let i=0;i<steps;i++){
+        s.time+=1/60
+        frame=pose(poses,s,1/60)
+      }
+      const point=palm(frame,0,height??.0209,height?.026:.0356)
+      return .5+.5*point.y/point.z/Math.tan(poses[id].fov*Math.PI/360)
+    }
+    const ready=projected(42)
+    assert.ok(ready>.58&&ready<.71,id+' after switch '+ready)
+    s.running=s.moving=true
+    const sprint=projected(36)
+    assert.ok(sprint>ready+.04&&sprint<.8,id+' sprint '+sprint)
+    s.running=s.moving=false
+    s.aiming=true
+    assert.ok(Math.abs(projected(70)-.5)<1e-6)
+    s.aiming=false
+    assert.ok(Math.abs(projected(70)-ready)<1e-6)
+  }
+})
+
 test('each native pose is finite and recovers after the matching animation',()=>{
   for(const id of Object.keys(equipment)){
     const s=sample(id)

@@ -48,6 +48,17 @@ export function cameraHold(id,aim,low,run,alert,raise,out={}){
   if(long)out.x*=sway
   out.y=((long?-4.55:-8.16)-(long?2.63:1.18)*space-4.27*run)*sway-low*(long?30.4:29.18)
   out.z=blend(long?-24.5:-44.7,long?-31.6:-39.42,aim)+2.8*run*sway+2.66*low-(long?1.4:4.88)*space
+  // Leave the horizon clear during the ready hold after a switch or shot.
+  // The taller silhouette needs more clearance. Fade into the existing
+  // exploration, exchange and focus poses without scaling the artwork.
+  const ready=(1-low)*(1-space)*sway
+  out.x-=(long?.92*sway:.48)*ready
+  const drop=id==='carbine'?4.15:long?3.35:2.36
+  out.y-=(drop-(long?2.38:.98)*run)*ready
+  if(long)out.z-=2.38*ready
+  // Reduce foreshortening so the far silhouette and the watch descend
+  // with the nearer hand. Both renderers use this same inverse length.
+  out.convergence=blend(1/112,-1/118,low)-(long?.009:0)*ready
   return out
 }
 
